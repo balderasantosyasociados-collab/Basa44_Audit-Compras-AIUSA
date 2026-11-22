@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server } from 'node:http';
@@ -13,7 +14,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const WORKSPACE_ROOT = path.resolve(process.cwd());
 
-const ALLOWED_IAC_DIRS = ['k8s', 'terraform', '.github/workflows', 'scripts'] as const;
+const ALLOWED_IAC_DIRS = ['k8s', 'terraform', '.github/workflows', 'scripts', 'streamlit', 'streamlit/.streamlit'] as const;
 const ALLOWED_IAC_ROOT_FILES = ['Dockerfile', '.dockerignore', 'docker-compose.yml', 'DEPLOYMENT.md', 'README.md'] as const;
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -257,7 +258,7 @@ async function fetchDgcpSupplierByRpe(rpe: string): Promise<DgcpSupplierInfo | n
 
 interface IacFileEntry {
   path: string;
-  category: 'Docker' | 'Kubernetes' | 'Terraform' | 'CI/CD' | 'Docs';
+  category: 'Docker' | 'Kubernetes' | 'Terraform' | 'CI/CD' | 'Streamlit' | 'Docs';
   content: string;
 }
 
@@ -291,7 +292,7 @@ function collectIacCatalog(): IacFileEntry[] {
 
     const files = fs.readdirSync(absDir).sort();
     for (const fileName of files) {
-      if (fileName.startsWith('.')) continue;
+      if (fileName.startsWith('.') || fileName === '__pycache__') continue;
       const rel = `${dirRel}/${fileName}`;
       const absFile = resolveSafeWorkspaceFile(rel);
       if (!absFile || !fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) continue;
@@ -300,6 +301,7 @@ function collectIacCatalog(): IacFileEntry[] {
       if (dirRel === 'k8s') category = 'Kubernetes';
       else if (dirRel === 'terraform') category = 'Terraform';
       else if (dirRel.startsWith('.github')) category = 'CI/CD';
+      else if (dirRel.startsWith('streamlit')) category = 'Streamlit';
 
       entries.push({
         path: rel,
@@ -310,6 +312,128 @@ function collectIacCatalog(): IacFileEntry[] {
   }
 
   return entries;
+}
+
+function collectProductionWorkspaceFiles(): Array<{ path: string; content: Buffer }> {
+  const rootAllowlist = [
+    'package.json',
+    'package-lock.json',
+    'tsconfig.json',
+    'vite.config.ts',
+    'index.html',
+    'metadata.json',
+    'server.ts',
+    '.env.example',
+    '.gitignore',
+    'Dockerfile',
+    '.dockerignore',
+    'docker-compose.yml',
+    'DEPLOYMENT.md',
+    'README.md',
+    'firebase-blueprint.json',
+    'firestore.rules',
+    'eslint.config.mjs',
+    'security_spec.md',
+  ];
+  const dirAllowlist = ['src', 'k8s', 'terraform', '.github', 'scripts', 'streamlit'];
+  const collected: Array<{ path: string; content: Buffer }> = [];
+
+  const addDirRecursive = (relDir: string) => {
+    const absDir = resolveSafeWorkspaceFile(relDir);
+    if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) return;
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (
+        entry.name === 'node_modules' ||
+        entry.name === 'dist' ||
+        entry.name === '.terraform' ||
+        entry.name === '.git' ||
+        entry.name === '__pycache__'
+      ) {
+        continue;
+      }
+      const relPath = `${relDir}/${entry.name}`;
+      const absPath = resolveSafeWorkspaceFile(relPath);
+      if (!absPath) continue;
+      if (entry.isDirectory()) {
+        addDirRecursive(relPath);
+      } else if (entry.isFile()) {
+        collected.push({ path: relPath, content: fs.readFileSync(absPath) });
+      }
+    }
+  };
+
+  for (const fileRel of rootAllowlist) {
+    const abs = resolveSafeWorkspaceFile(fileRel);
+    if (abs && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      collected.push({ path: fileRel, content: fs.readFileSync(abs) });
+    }
+  }
+  for (const dirRel of dirAllowlist) {
+    addDirRecursive(dirRel);
+  }
+
+  return collected;
+}
+
+const GithubCreatePushSchema = z.object({
+  repoName: z
+    .string()
+    .trim()
+    .min(1, 'Nombre de repositorio requerido')
+    .max(100)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Solo letras, números, puntos, guiones y guiones bajos.'),
+  visibility: z.enum(['private', 'public']).default('private'),
+  description: z.string().trim().max(300).optional(),
+});
+
+interface GithubSession {
+  token: string;
+  login: string;
+  avatarUrl: string;
+  expiresAt: number;
+}
+
+const githubOAuthStates = new Map<string, number>();
+const githubSessions = new Map<string, GithubSession>();
+
+function parseCookieHeader(rawCookie: string | undefined, name: string): string | null {
+  if (!rawCookie) return null;
+  for (const part of rawCookie.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function resolveGithubAppUrl(req: express.Request): string {
+  const envUrl = process.env.APP_URL?.trim();
+  if (envUrl && envUrl !== 'MY_APP_URL') {
+    return envUrl.replace(/\/+$/, '');
+  }
+  const host = req.get('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+  return `${proto}://${host}`;
+}
+
+async function githubApiFetch(
+  endpoint: string,
+  token: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  return fetch(`https://api.github.com${endpoint}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'basa43-auditoria-app',
+      ...(init.headers || {}),
+    },
+  });
 }
 
 async function startServer(): Promise<void> {
@@ -362,58 +486,13 @@ async function startServer(): Promise<void> {
     }
   });
 
-  // Downloadable full production source + IaC ZIP archive (safe allowlist)
+  // Downloadable full production source + IaC + Streamlit ZIP archive (safe allowlist)
   app.get('/api/export/system-zip', async (_req, res) => {
     try {
       const zip = new JSZip();
-      const rootAllowlist = [
-        'package.json',
-        'package-lock.json',
-        'tsconfig.json',
-        'vite.config.ts',
-        'index.html',
-        'metadata.json',
-        'server.ts',
-        '.env.example',
-        '.gitignore',
-        'Dockerfile',
-        '.dockerignore',
-        'docker-compose.yml',
-        'DEPLOYMENT.md',
-        'README.md',
-        'firebase-blueprint.json',
-        'firestore.rules',
-        'eslint.config.mjs',
-        'security_spec.md',
-      ];
-      const dirAllowlist = ['src', 'k8s', 'terraform', '.github', 'scripts'];
-
-      const addDirRecursive = (relDir: string) => {
-        const absDir = resolveSafeWorkspaceFile(relDir);
-        if (!absDir || !fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) return;
-        for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
-          if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.terraform') {
-            continue;
-          }
-          const relPath = `${relDir}/${entry.name}`;
-          const absPath = resolveSafeWorkspaceFile(relPath);
-          if (!absPath) continue;
-          if (entry.isDirectory()) {
-            addDirRecursive(relPath);
-          } else if (entry.isFile()) {
-            zip.file(relPath, fs.readFileSync(absPath));
-          }
-        }
-      };
-
-      for (const fileRel of rootAllowlist) {
-        const abs = resolveSafeWorkspaceFile(fileRel);
-        if (abs && fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-          zip.file(fileRel, fs.readFileSync(abs));
-        }
-      }
-      for (const dirRel of dirAllowlist) {
-        addDirRecursive(dirRel);
+      const prodFiles = collectProductionWorkspaceFiles();
+      for (const fileEntry of prodFiles) {
+        zip.file(fileEntry.path, fileEntry.content);
       }
 
       const buffer = await zip.generateAsync({
@@ -888,6 +967,347 @@ INSTRUCCIONES ESTRICTAS:
     } catch (err) {
       const formatted = formatGeminiError(err, 'Error ejecutando investigación forense con Gemini');
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // --- Automated GitHub Creation + Full Push + Streamlit Cloud Deploy ---
+  app.get('/api/github/status', async (req, res) => {
+    const serverToken = process.env.GITHUB_TOKEN?.trim();
+    const oauthConfigured = Boolean(
+      process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim(),
+    );
+    const sid = parseCookieHeader(req.headers.cookie, 'basa43_gh_sid');
+    const session = sid ? githubSessions.get(sid) : undefined;
+    const activeSession = session && session.expiresAt > Date.now() ? session : null;
+
+    let serverOwner: string | null = null;
+    if (serverToken) {
+      try {
+        const uRes = await githubApiFetch('/user', serverToken);
+        if (uRes.ok) {
+          const uJson = (await uRes.json()) as { login?: string };
+          serverOwner = uJson.login || null;
+        }
+      } catch {
+        serverOwner = null;
+      }
+    }
+
+    const appUrl = resolveGithubAppUrl(req);
+    res.status(200).json({
+      serverTokenConfigured: Boolean(serverToken),
+      serverOwner,
+      oauthConfigured,
+      oauthConnected: Boolean(activeSession),
+      login: activeSession?.login || serverOwner || null,
+      avatarUrl: activeSession?.avatarUrl || null,
+      callbackUrl: `${appUrl}/api/auth/github/callback`,
+    });
+  });
+
+  app.get('/api/auth/github/url', (req, res) => {
+    const clientId = process.env.GITHUB_CLIENT_ID?.trim();
+    if (!clientId) {
+      res.status(503).json({
+        error:
+          'GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET no están configurados en Settings > Secrets.',
+      });
+      return;
+    }
+    const appUrl = resolveGithubAppUrl(req);
+    const redirectUri = `${appUrl}/api/auth/github/callback`;
+    const state = crypto.randomBytes(16).toString('hex');
+    githubOAuthStates.set(state, Date.now() + 10 * 60 * 1000);
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      scope: 'repo',
+      state,
+    });
+    res.status(200).json({
+      url: `https://github.com/login/oauth/authorize?${params.toString()}`,
+      callbackUrl: redirectUri,
+    });
+  });
+
+  app.get(['/api/auth/github/callback', '/api/auth/github/callback/'], async (req, res) => {
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const exp = githubOAuthStates.get(state);
+    githubOAuthStates.delete(state);
+
+    if (!code || !state || !exp || exp < Date.now()) {
+      res.status(400).send('<p>Estado OAuth inválido o expirado. Cierra esta ventana e inténtalo nuevamente.</p>');
+      return;
+    }
+
+    const clientId = process.env.GITHUB_CLIENT_ID?.trim();
+    const clientSecret = process.env.GITHUB_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) {
+      res.status(503).send('<p>Credenciales OAuth de GitHub no configuradas.</p>');
+      return;
+    }
+
+    try {
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          redirect_uri: `${resolveGithubAppUrl(req)}/api/auth/github/callback`,
+        }),
+      });
+      const tokenJson = (await tokenRes.json()) as { access_token?: string; error_description?: string };
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        throw new Error(tokenJson.error_description || 'No se pudo obtener token OAuth de GitHub.');
+      }
+
+      const userRes = await githubApiFetch('/user', tokenJson.access_token);
+      if (!userRes.ok) {
+        throw new Error('No se pudo validar el perfil de usuario en GitHub.');
+      }
+      const userJson = (await userRes.json()) as { login?: string; avatar_url?: string };
+      const sid = crypto.randomBytes(24).toString('hex');
+      githubSessions.set(sid, {
+        token: tokenJson.access_token,
+        login: String(userJson.login || 'github-user'),
+        avatarUrl: String(userJson.avatar_url || ''),
+        expiresAt: Date.now() + 2 * 60 * 60 * 1000,
+      });
+
+      res.cookie('basa43_gh_sid', sid, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        partitioned: true,
+        maxAge: 2 * 60 * 60 * 1000,
+      });
+
+      const safeLogin = JSON.stringify(String(userJson.login || ''));
+      res.status(200).send(`<!doctype html>
+<html>
+  <body>
+    <script>
+      if (window.opener) {
+        window.opener.postMessage({ type: 'GITHUB_OAUTH_SUCCESS', login: ${safeLogin} }, '*');
+        window.close();
+      } else {
+        window.location.href = '/';
+      }
+    </script>
+    <p>GitHub conectado correctamente. Esta ventana se cerrará automáticamente.</p>
+  </body>
+</html>`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error OAuth GitHub';
+      res.status(500).send(`<p>Error de autenticación GitHub: ${msg.replace(/[<>&]/g, '')}</p>`);
+    }
+  });
+
+  app.post('/api/github/disconnect', (req, res) => {
+    const sid = parseCookieHeader(req.headers.cookie, 'basa43_gh_sid');
+    if (sid) githubSessions.delete(sid);
+    res.clearCookie('basa43_gh_sid', {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      partitioned: true,
+    });
+    res.status(200).json({ disconnected: true });
+  });
+
+  app.post('/api/github/create-and-push', async (req, res) => {
+    // CSRF origin check on state-changing endpoint
+    const originHeader = req.get('origin');
+    const hostHeader = req.get('x-forwarded-host') || req.get('host');
+    if (originHeader && hostHeader) {
+      try {
+        const originHost = new URL(originHeader).host;
+        if (originHost !== hostHeader) {
+          res.status(403).json({ error: 'Origen no autorizado.' });
+          return;
+        }
+      } catch {
+        res.status(403).json({ error: 'Origen inválido.' });
+        return;
+      }
+    }
+
+    const parsed = GithubCreatePushSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Parámetros inválidos.' });
+      return;
+    }
+
+    const sid = parseCookieHeader(req.headers.cookie, 'basa43_gh_sid');
+    const session = sid ? githubSessions.get(sid) : undefined;
+    const token =
+      (session && session.expiresAt > Date.now() ? session.token : null) ||
+      process.env.GITHUB_TOKEN?.trim() ||
+      null;
+
+    if (!token) {
+      res.status(401).json({
+        code: 'GITHUB_AUTH_REQUIRED',
+        error:
+          'Conecta tu cuenta GitHub (OAuth) o configura GITHUB_TOKEN en Settings > Secrets para crear y publicar el repositorio automáticamente.',
+      });
+      return;
+    }
+
+    const { repoName, visibility, description } = parsed.data;
+    try {
+      const userRes = await githubApiFetch('/user', token);
+      if (!userRes.ok) {
+        res.status(401).json({ error: 'El token de GitHub es inválido o expiró.' });
+        return;
+      }
+      const ghUser = (await userRes.json()) as { login: string };
+      const owner = ghUser.login;
+
+      // Create repository or retrieve if it already exists
+      let defaultBranch = 'main';
+      let repoHtmlUrl = `https://github.com/${owner}/${repoName}`;
+      const createRes = await githubApiFetch('/user/repos', token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: repoName,
+          private: visibility === 'private',
+          description:
+            description ||
+            'Basa43 Auditoría Compras Públicas — React + Express + Firebase + Terraform + K8s + Streamlit',
+          auto_init: true,
+        }),
+      });
+
+      if (createRes.ok) {
+        const repoJson = (await createRes.json()) as {
+          html_url?: string;
+          default_branch?: string;
+        };
+        repoHtmlUrl = repoJson.html_url || repoHtmlUrl;
+        defaultBranch = repoJson.default_branch || 'main';
+        // Brief pause to let GitHub finalize auto_init initial commit
+        await new Promise((r) => setTimeout(r, 1200));
+      } else if (createRes.status === 422) {
+        const existingRes = await githubApiFetch(`/repos/${owner}/${repoName}`, token);
+        if (!existingRes.ok) {
+          throw new Error('No se pudo crear ni acceder al repositorio existente en GitHub.');
+        }
+        const existingJson = (await existingRes.json()) as {
+          html_url?: string;
+          default_branch?: string;
+        };
+        repoHtmlUrl = existingJson.html_url || repoHtmlUrl;
+        defaultBranch = existingJson.default_branch || 'main';
+      } else {
+        const errText = await createRes.text();
+        throw new Error(`Error creando repositorio en GitHub (${createRes.status}): ${errText.slice(0, 180)}`);
+      }
+
+      // Get current HEAD commit + base tree
+      const refRes = await githubApiFetch(
+        `/repos/${owner}/${repoName}/git/ref/heads/${encodeURIComponent(defaultBranch)}`,
+        token,
+      );
+      if (!refRes.ok) {
+        throw new Error(`No se encontró la rama base ${defaultBranch} en el repositorio.`);
+      }
+      const refJson = (await refRes.json()) as { object: { sha: string } };
+      const parentCommitSha = refJson.object.sha;
+
+      // Collect all production workspace files and create blobs in parallel batches of 6
+      const prodFiles = collectProductionWorkspaceFiles();
+      const treeEntries: Array<{ path: string; mode: '100644'; type: 'blob'; sha: string }> = [];
+
+      for (let i = 0; i < prodFiles.length; i += 6) {
+        const batch = prodFiles.slice(i, i + 6);
+        const blobs = await Promise.all(
+          batch.map(async (f) => {
+            const bRes = await githubApiFetch(`/repos/${owner}/${repoName}/git/blobs`, token, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                content: f.content.toString('base64'),
+                encoding: 'base64',
+              }),
+            });
+            if (!bRes.ok) {
+              throw new Error(`Error subiendo archivo ${f.path} a GitHub (${bRes.status})`);
+            }
+            const bJson = (await bRes.json()) as { sha: string };
+            return {
+              path: f.path,
+              mode: '100644' as const,
+              type: 'blob' as const,
+              sha: bJson.sha,
+            };
+          }),
+        );
+        treeEntries.push(...blobs);
+      }
+
+      const treeRes = await githubApiFetch(`/repos/${owner}/${repoName}/git/trees`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tree: treeEntries }),
+      });
+      if (!treeRes.ok) {
+        throw new Error(`Error creando árbol Git en GitHub (${treeRes.status})`);
+      }
+      const treeJson = (await treeRes.json()) as { sha: string };
+
+      const commitRes = await githubApiFetch(`/repos/${owner}/${repoName}/git/commits`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: 'feat: Basa43 full production + K8s + Terraform + Firebase + Streamlit',
+          tree: treeJson.sha,
+          parents: [parentCommitSha],
+        }),
+      });
+      if (!commitRes.ok) {
+        throw new Error(`Error creando commit en GitHub (${commitRes.status})`);
+      }
+      const commitJson = (await commitRes.json()) as { sha: string };
+
+      const updateRefRes = await githubApiFetch(
+        `/repos/${owner}/${repoName}/git/refs/heads/${encodeURIComponent(defaultBranch)}`,
+        token,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sha: commitJson.sha, force: true }),
+        },
+      );
+      if (!updateRefRes.ok) {
+        throw new Error(`Error actualizando rama ${defaultBranch} en GitHub.`);
+      }
+
+      const streamlitDeployUrl = `https://share.streamlit.io/deploy?repository=${encodeURIComponent(
+        `${owner}/${repoName}`,
+      )}&branch=${encodeURIComponent(defaultBranch)}&mainModule=${encodeURIComponent('streamlit/app.py')}`;
+
+      res.status(200).json({
+        status: 'published',
+        repoFullName: `${owner}/${repoName}`,
+        repoUrl: repoHtmlUrl,
+        branch: defaultBranch,
+        filesCount: treeEntries.length,
+        commitSha: commitJson.sha,
+        streamlitAppPath: 'streamlit/app.py',
+        streamlitDeployUrl,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error publicando en GitHub';
+      res.status(502).json({ error: msg });
     }
   });
 

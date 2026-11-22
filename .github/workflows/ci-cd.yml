@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: Validate Streamlit Production App
+        run: python3 -m py_compile streamlit/app.py
 
       - uses: hashicorp/setup-terraform@v3
         with:

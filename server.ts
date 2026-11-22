@@ -13,8 +13,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const WORKSPACE_ROOT = path.resolve(process.cwd());
 
-const ALLOWED_IAC_DIRS = ['k8s', 'terraform', '.github/workflows'] as const;
-const ALLOWED_IAC_ROOT_FILES = ['Dockerfile', '.dockerignore', 'docker-compose.yml', 'DEPLOYMENT.md'] as const;
+const ALLOWED_IAC_DIRS = ['k8s', 'terraform', '.github/workflows', 'scripts'] as const;
+const ALLOWED_IAC_ROOT_FILES = ['Dockerfile', '.dockerignore', 'docker-compose.yml', 'DEPLOYMENT.md', 'README.md'] as const;
 
 function createGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -189,8 +189,9 @@ async function startServer(): Promise<void> {
         '.dockerignore',
         'docker-compose.yml',
         'DEPLOYMENT.md',
+        'README.md',
       ];
-      const dirAllowlist = ['src', 'k8s', 'terraform', '.github'];
+      const dirAllowlist = ['src', 'k8s', 'terraform', '.github', 'scripts'];
 
       const addDirRecursive = (relDir: string) => {
         const absDir = resolveSafeWorkspaceFile(relDir);

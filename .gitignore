@@ -4,5 +4,11 @@ dist/
 coverage/
 .DS_Store
 *.log
+*.zip
 .env*
 !.env.example
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform/terraform.tfvars
+

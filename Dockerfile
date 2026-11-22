@@ -36,6 +36,8 @@ COPY --from=builder --chown=basa43:basa43 /app/Dockerfile ./Dockerfile
 COPY --from=builder --chown=basa43:basa43 /app/.dockerignore ./.dockerignore
 COPY --from=builder --chown=basa43:basa43 /app/docker-compose.yml ./docker-compose.yml
 COPY --from=builder --chown=basa43:basa43 /app/DEPLOYMENT.md ./DEPLOYMENT.md
+COPY --from=builder --chown=basa43:basa43 /app/README.md ./README.md
+COPY --from=builder --chown=basa43:basa43 /app/scripts ./scripts
 
 USER basa43
 EXPOSE 3000

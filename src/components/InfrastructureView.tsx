@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   FolderArchive,
+  GitBranch,
   RefreshCw,
   Server,
 } from 'lucide-react';
@@ -32,6 +33,8 @@ export const InfrastructureView: React.FC = () => {
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [downloadingSystemZip, setDownloadingSystemZip] = useState<boolean>(false);
+  const [githubRepoSlug, setGithubRepoSlug] = useState<string>('balderasantosyasociados/basa43-auditoria-compras-publicas');
+  const [copiedGitCmd, setCopiedGitCmd] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
   const loadInfrastructureState = async () => {
@@ -203,6 +206,86 @@ export const InfrastructureView: React.FC = () => {
             </span>
           </div>
         </div>
+      </section>
+
+      {/* GitHub Full Publication Guide */}
+      <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="flex items-start gap-3">
+            <GitBranch className="w-5 h-5 text-sky-700 mt-0.5 shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Publicación en GitHub Full (Repositorio + CI/CD + IaC)
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Descargue el ZIP final y ejecute el script incluido para crear y subir el repositorio completo con GitHub Actions hacia GKE.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleDownloadSystemZip()}
+            disabled={downloadingSystemZip}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white transition-colors whitespace-nowrap self-start md:self-auto"
+          >
+            <FolderArchive className="w-3.5 h-3.5" />
+            <span>Descargar ZIP Final (.ZIP)</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+          <div className="lg:col-span-5">
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Usuario / Repositorio destino en GitHub
+            </label>
+            <input
+              type="text"
+              value={githubRepoSlug}
+              onChange={(e) => setGithubRepoSlug(e.target.value)}
+              placeholder="usuario/basa43-auditoria-compras-publicas"
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-600"
+            />
+          </div>
+          <div className="lg:col-span-7 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-slate-600">
+              Incluye <code className="font-mono text-slate-800">scripts/publish-github.sh</code>,{' '}
+              <code className="font-mono text-slate-800">scripts/publish-github.ps1</code> y{' '}
+              <code className="font-mono text-slate-800">.github/workflows/ci-cd.yml</code>.
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const slug = githubRepoSlug.trim() || 'usuario/basa43-auditoria-compras-publicas';
+                const cmd = `unzip basa43-sistema-full-produccion.zip -d basa43-auditoria && cd basa43-auditoria && bash scripts/publish-github.sh ${slug}`;
+                try {
+                  await navigator.clipboard.writeText(cmd);
+                  setCopiedGitCmd(true);
+                  setTimeout(() => setCopiedGitCmd(false), 2000);
+                } catch {
+                  // Ignore clipboard failure
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 transition-colors whitespace-nowrap"
+            >
+              {copiedGitCmd ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Comando copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar comando GitHub</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <pre className="p-3.5 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
+          <code>{`unzip basa43-sistema-full-produccion.zip -d basa43-auditoria && cd basa43-auditoria
+bash scripts/publish-github.sh ${githubRepoSlug.trim() || 'usuario/basa43-auditoria-compras-publicas'}`}</code>
+        </pre>
       </section>
 
       {/* Real IaC Files Explorer */}

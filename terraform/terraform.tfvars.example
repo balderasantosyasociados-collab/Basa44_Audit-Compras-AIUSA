@@ -1,0 +1,4 @@
+project_id   = "my-gcp-project-id"
+region       = "us-central1"
+environment  = "prod"
+cluster_name = "basa43-auditoria-gke"

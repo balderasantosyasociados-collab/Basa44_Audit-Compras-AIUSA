@@ -1,0 +1,6 @@
+{
+  "name": "Basa43 Auditoría Compras Entidades Públicas",
+  "description": "Plataforma de auditoría forense automatizada y cumplimiento normativo para compras públicas con IA, arquitectura cloud-native en Kubernetes y Terraform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: basa43-auditoria-ingress
+  namespace: basa43-prod
+  labels:
+    app.kubernetes.io/name: basa43-auditoria
+  annotations:
+    kubernetes.io/ingress.class: "gce"
+    networking.gke.io/managed-certificates: "basa43-managed-cert"
+    kubernetes.io/ingress.allow-http: "false"
+spec:
+  rules:
+    - host: auditoria.basa43.gob.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: basa43-auditoria-svc
+                port:
+                  number: 80

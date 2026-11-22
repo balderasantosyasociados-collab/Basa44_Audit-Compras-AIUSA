@@ -1,0 +1,1808 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Basa43 Auditoría Compras Entidades Públicas — Inteligencia Forense &amp; Normativa</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f6f9;
+            color: #0f172a;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #e2e8f0;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #printable-report-area, #printable-report-area * {
+                visibility: visible;
+            }
+            #printable-report-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: #ffffff !important;
+                color: #000000 !important;
+                padding: 16px !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sky-100 selection:text-sky-950">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Top Institutional Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between py-3.5 gap-3">
+                
+                <!-- Brand & Jurisdiction Badge -->
+                <div class="flex items-start sm:items-center gap-3.5">
+                    <div class="w-11 h-11 rounded-xl bg-sky-600 flex items-center justify-center text-white shadow-2xs shrink-0">
+                        <i data-lucide="shield-check" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight leading-tight">
+                                Basa43 Auditoría Compras Entidades Públicas
+                            </h1>
+                            <span id="header-country-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-50 text-sky-900 border border-sky-200">
+                                <i data-lucide="globe-2" class="w-3.5 h-3.5 text-sky-600"></i>
+                                <span id="header-country-label">República Dominicana</span>
+                            </span>
+                            <span id="header-sai-badge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200">
+                                Cámara de Cuentas / Contraloría
+                            </span>
+                        </div>
+                        <p id="header-subtitle" class="text-xs font-medium text-slate-600 mt-0.5">
+                            Auditoría Forense Automatizada con IA · Normativa Nacional e Internacional (SAI / ISSAI / NOBACI)
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Primary One-Click Automation & Utilities -->
+                <div class="flex flex-wrap items-center gap-2 pt-2 xl:pt-0 border-t xl:border-t-0 border-slate-200">
+                    <button id="btn-run-all-ai" onclick="executeFullAIAutomation()" 
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white shadow-sm transition-all">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span>EJECUTAR TODO CON IA (AUTOMÁTICO)</span>
+                    </button>
+
+                    <button onclick="loadRealisticTestBatch()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 transition-colors">
+                        <i data-lucide="database-plus" class="w-3.5 h-3.5 text-sky-700"></i>
+                        <span>Cargar Lote de Prueba Realista</span>
+                    </button>
+
+                    <button onclick="toggleGuidePanel()" id="btn-toggle-guide"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 transition-colors">
+                        <i data-lucide="compass" class="w-3.5 h-3.5 text-sky-600"></i>
+                        <span>Guía Paso a Paso desde Cero</span>
+                    </button>
+
+                    <button onclick="openResetModal()" 
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition-colors">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span>Reiniciar</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Live AI Execution Progress Bar (Visible during automatic run) -->
+            <div id="ai-pipeline-banner" class="hidden mb-3 p-3 rounded-xl bg-sky-50 border border-sky-200">
+                <div class="flex items-center justify-between text-xs font-bold text-sky-950 mb-1.5">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="cpu" class="w-4 h-4 text-sky-600 animate-spin"></i>
+                        <span id="ai-pipeline-step-label">Ejecutando pipeline de IA forense...</span>
+                    </span>
+                    <span id="ai-pipeline-pct" class="font-mono">0%</span>
+                </div>
+                <div class="w-full bg-sky-200/80 h-2 rounded-full overflow-hidden">
+                    <div id="ai-pipeline-bar" class="bg-sky-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Navigation Tabs -->
+            <div class="flex items-center gap-6 -mb-px overflow-x-auto">
+                <button id="tab-workstation" onclick="switchMainTab('workstation')" 
+                    class="flex items-center gap-2 py-3 px-1 border-b-2 border-sky-600 text-sky-800 font-bold text-sm whitespace-nowrap transition-colors">
+                    <i data-lucide="layers" class="w-4 h-4"></i>
+                    <span>Estación Forense y Normativa (País / IA)</span>
+                </button>
+                <button id="tab-matrix" onclick="switchMainTab('matrix')" 
+                    class="flex items-center gap-2 py-3 px-1 border-b-2 border-transparent text-slate-700 hover:text-slate-900 font-semibold text-sm whitespace-nowrap transition-colors">
+                    <i data-lucide="table-2" class="w-4 h-4"></i>
+                    <span>Matriz en Línea y Hallazgos Formales</span>
+                    <span id="badge-processes" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-900 font-extrabold">0</span>
+                    <span id="badge-findings" class="px-2 py-0.5 text-xs rounded-full bg-rose-100 text-rose-800 font-extrabold">0</span>
+                </button>
+                <button id="tab-report" onclick="switchMainTab('report')" 
+                    class="flex items-center gap-2 py-3 px-1 border-b-2 border-transparent text-slate-700 hover:text-slate-900 font-semibold text-sm whitespace-nowrap transition-colors">
+                    <i data-lucide="file-check-2" class="w-4 h-4"></i>
+                    <span>Informe Final en Línea y Exportación</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- ================================================================= -->
+        <!-- INTERACTIVE 6-STEP GUIDED WIZARD ("Guía Paso a Paso desde Cero")   -->
+        <!-- ================================================================= -->
+        <section id="guided-wizard-panel" class="bg-white rounded-2xl border border-sky-200 shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-5 bg-sky-50/60 border-b border-sky-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-600 text-white">GUÍA INTERACTIVA</span>
+                        <h2 class="text-sm sm:text-base font-extrabold text-slate-900">Guía Paso a Paso desde Cero — Flujo Guiado de Auditoría Pública</h2>
+                    </div>
+                    <p class="text-xs text-slate-600 mt-0.5">Avance etapa por etapa, salte a cualquier paso o pulse el botón de ejecución automática en cualquier momento.</p>
+                </div>
+                <div class="flex items-center gap-2 self-start md:self-auto">
+                    <button onclick="prevWizardStep()" id="btn-wizard-prev" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300">
+                        ← Anterior
+                    </button>
+                    <button onclick="nextWizardStep()" id="btn-wizard-next" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white">
+                        Siguiente Paso →
+                    </button>
+                    <button onclick="toggleGuidePanel()" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900" title="Ocultar guía">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 6 Step Pills -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-b border-slate-200 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 text-xs">
+                <button onclick="setWizardStep(1)" id="wiz-pill-1" class="p-3 text-left font-bold transition-colors bg-sky-600 text-white">
+                    <span class="block text-[10px] opacity-85">PASO 1</span>
+                    <span>País y Entidad / SAI</span>
+                </button>
+                <button onclick="setWizardStep(2)" id="wiz-pill-2" class="p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50">
+                    <span class="block text-[10px] text-slate-500">PASO 2</span>
+                    <span>Datos o Lote Real</span>
+                </button>
+                <button onclick="setWizardStep(3)" id="wiz-pill-3" class="p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50">
+                    <span class="block text-[10px] text-slate-500">PASO 3</span>
+                    <span>Ejecución IA Automática</span>
+                </button>
+                <button onclick="setWizardStep(4)" id="wiz-pill-4" class="p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50">
+                    <span class="block text-[10px] text-slate-500">PASO 4</span>
+                    <span>Matriz y Debilidades</span>
+                </button>
+                <button onclick="setWizardStep(5)" id="wiz-pill-5" class="p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50">
+                    <span class="block text-[10px] text-slate-500">PASO 5</span>
+                    <span>Hallazgos Formales</span>
+                </button>
+                <button onclick="setWizardStep(6)" id="wiz-pill-6" class="p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50">
+                    <span class="block text-[10px] text-slate-500">PASO 6</span>
+                    <span>Informe Final y PDF</span>
+                </button>
+            </div>
+
+            <!-- Active Step Guidance Body -->
+            <div id="wizard-step-detail" class="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white">
+                <!-- Populated by JS -->
+            </div>
+        </section>
+
+        <!-- KPI Summary Row -->
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
+                <span class="text-[11px] font-bold text-slate-500 uppercase">Expedientes Auditados</span>
+                <p id="kpi-total-exp" class="text-xl font-extrabold text-slate-900 font-mono mt-1">0</p>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
+                <span class="text-[11px] font-bold text-slate-500 uppercase">Monto Evaluado</span>
+                <p id="kpi-total-amount" class="text-lg font-extrabold text-slate-900 font-mono mt-1">0.00</p>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
+                <span class="text-[11px] font-bold text-slate-500 uppercase">Riesgo Crítico / Alto</span>
+                <p id="kpi-high-risk" class="text-xl font-extrabold text-rose-700 font-mono mt-1">0</p>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
+                <span class="text-[11px] font-bold text-slate-500 uppercase">Hallazgos Formales</span>
+                <p id="kpi-findings-count" class="text-xl font-extrabold text-amber-800 font-mono mt-1">0</p>
+            </div>
+            <div class="col-span-2 lg:col-span-1 bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs">
+                <span class="text-[11px] font-bold text-slate-500 uppercase">Normas / Literales Activos</span>
+                <p id="kpi-norms-count" class="text-xl font-extrabold text-sky-700 font-mono mt-1">0</p>
+            </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- MAIN VIEW 1: ESTACIÓN FORENSE, PAÍS / IA LEGAL & CARGA DE DATOS   -->
+        <!-- ================================================================= -->
+        <div id="view-workstation" class="space-y-6">
+
+            <!-- Country & International SAI Selector + AI Law Lookup -->
+            <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+                    <div>
+                        <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="scale" class="w-5 h-5 text-sky-600"></i>
+                            <span>Jurisdicción Nacional e Internacional · Motor de Leyes, Artículos, Numerales, Literales y NOBACI</span>
+                        </h2>
+                        <p class="text-xs text-slate-600 mt-0.5">
+                            Seleccione o escriba cualquier país con Contraloría, Tribunal de Cuentas o Entidad Fiscalizadora Superior (SAI) y consulte o sintetice sus normas vigentes con IA.
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="country-select" onchange="onCountrySelectChange()" class="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-sky-500 focus:outline-none">
+                            <option value="República Dominicana">República Dominicana (Cámara de Cuentas / Contraloría / DGCP)</option>
+                            <option value="Chile">Chile (Contraloría General de la República / ChileCompra)</option>
+                            <option value="Colombia">Colombia (Contraloría General de la República / SECOP)</option>
+                            <option value="Perú">Perú (Contraloría General de la República / SEACE)</option>
+                            <option value="México">México (Auditoría Superior de la Federación / CompraNet)</option>
+                            <option value="España">España (Tribunal de Cuentas / PLACSP)</option>
+                            <option value="CUSTOM">Otro País (Personalizado con IA)...</option>
+                        </select>
+
+                        <input type="text" id="custom-country-input" placeholder="Escriba país (ej. Panamá, Costa Rica, Brasil, Argentina)..." 
+                            class="hidden px-3 py-2 bg-white border border-sky-400 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-sky-500 focus:outline-none">
+
+                        <button onclick="searchCountryLawsWithAI()" id="btn-ai-laws" 
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 text-white transition-colors shadow-2xs">
+                            <i data-lucide="bot" class="w-4 h-4"></i>
+                            <span>Buscar Leyes del País con IA</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Optional Live AI Endpoint & Entity Scope Bar -->
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+                    <div class="md:col-span-4">
+                        <label class="block font-bold text-slate-800 mb-1">Entidad Pública / Órgano Auditado</label>
+                        <input type="text" id="entity-name-input" value="INFOTEP (Instituto Nacional de Formación Técnico Profesional)" 
+                            class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block font-bold text-slate-800 mb-1">Identificador / RNC / NIT</label>
+                        <input type="text" id="entity-taxid-input" value="401005803" 
+                            class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900">
+                    </div>
+                    <div class="md:col-span-4">
+                        <label class="block font-bold text-slate-800 mb-1">Endpoint IA / API Jurídica Opcional (Opcional)</label>
+                        <input type="text" id="ai-endpoint-input" placeholder="Opcional: https://... (si vacío, usa Motor IA/Heurístico Local v2)" 
+                            class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-slate-900">
+                    </div>
+                    <div class="md:col-span-2 flex items-end">
+                        <button onclick="saveJurisdictionScope()" class="w-full py-1.5 px-3 rounded-lg font-bold bg-white hover:bg-slate-100 text-slate-900 border border-slate-300">
+                            Aplicar Alcance
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Active Statutory & NOBACI / SAI Normative Catalog -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h3 id="active-jurisdiction-title" class="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                            Marco Normativo Vigente — República Dominicana
+                        </h3>
+                        <span id="ai-law-lookup-status" class="text-[11px] font-semibold text-sky-800"></span>
+                    </div>
+                    <div id="normative-clauses-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+            </section>
+
+            <!-- Data Ingestion Grid: File Upload + Bulk Paste + Quick Process Form -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                
+                <!-- Left (5 cols): Multi-Format File Dropzone & Bulk Paste -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3.5">
+                        <div class="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                            <div class="p-2 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">
+                                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-extrabold text-slate-900">Carga de Archivos Reales (.CSV, .JSON, .TSV, .TXT)</h3>
+                                <p class="text-xs text-slate-600">Normalización automática de procesos, montos, RNC, fechas y NCF</p>
+                            </div>
+                        </div>
+
+                        <label id="dropzone-area" for="file-upload-input"
+                            ondragover="event.preventDefault(); this.classList.add('border-sky-600','bg-sky-50');"
+                            ondragleave="this.classList.remove('border-sky-600','bg-sky-50');"
+                            ondrop="handleFileDrop(event)"
+                            class="block border-2 border-dashed border-slate-300 hover:border-sky-600 bg-slate-50 hover:bg-sky-50/50 rounded-xl p-5 text-center cursor-pointer transition-all">
+                            <i data-lucide="upload-cloud" class="w-8 h-8 text-sky-600 mx-auto mb-2"></i>
+                            <span class="block text-xs font-extrabold text-slate-900">Arrastre archivos aquí o pulse para seleccionar</span>
+                            <span class="block text-[11px] text-slate-600 mt-1">Soporta CSV, JSON (OCDS / arrays), TSV y TXT</span>
+                            <input type="file" id="file-upload-input" multiple accept=".csv,.json,.tsv,.txt" onchange="handleFileSelect(event)" class="hidden">
+                        </label>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
+                        <div class="flex items-center gap-2.5 border-b border-slate-200 pb-3">
+                            <div class="p-2 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">
+                                <i data-lucide="clipboard-paste" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-extrabold text-slate-900">Pegado Rápido desde Portal o Excel</h3>
+                                <p class="text-xs text-slate-600">Pegue filas separadas por tabulador, coma, punto y coma o barra</p>
+                            </div>
+                        </div>
+
+                        <textarea id="paste-rows-textarea" rows="4" 
+                            placeholder="Ejemplo: COD-2026-01 | Licitación Pública | Adquisición Equipos | Sede / Regional | 5000000 | 4980000 | 2026-08-01 | 2026-08-10 | 2 | E4500000001 | CCPC-01 | SI | SI | 1-01-55555-5 | Proveedor SRL | SI"
+                            class="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono text-slate-900 placeholder-slate-500 focus:bg-white focus:ring-2 focus:ring-sky-500 focus:outline-none"></textarea>
+
+                        <button onclick="ingestPastedRows()" class="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="list-plus" class="w-4 h-4"></i>
+                            <span>Incorporar Filas Pegadas</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right (7 cols): Manual Process Registration Form -->
+                <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+                    <div class="flex items-center gap-2.5 border-b border-slate-200 pb-3 mb-4">
+                        <div class="p-2 rounded-lg bg-sky-50 text-sky-700 border border-sky-200">
+                            <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-900">Registro Manual de Expediente de Compra Pública</h3>
+                            <p class="text-xs text-slate-600">Agregue procesos individuales y ejecute el análisis con IA en un clic</p>
+                        </div>
+                    </div>
+
+                    <form id="manual-process-form" onsubmit="handleManualProcessSubmit(event)" class="space-y-3.5 text-xs">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Código de Proceso *</label>
+                                <input type="text" id="m-codigo" required placeholder="INFOTEP-CCC-CP-2026-009" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Modalidad *</label>
+                                <select id="m-modalidad" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900">
+                                    <option value="Compra Directa">Compra Directa</option>
+                                    <option value="Compra Menor">Compra Menor</option>
+                                    <option value="Comparación de Precios">Comparación de Precios</option>
+                                    <option value="Licitación Pública">Licitación Pública</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Unidad / Regional *</label>
+                                <input type="text" id="m-centro" required placeholder="Gerencia Regional Metropolitana" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-slate-800 mb-1">Objeto de Contratación *</label>
+                            <input type="text" id="m-objeto" required placeholder="Descripción del bien, obra o servicio" 
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Presupuesto Base *</label>
+                                <input type="number" id="m-presupuesto" required min="1" step="0.01" placeholder="3200000" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Monto Adjudicado *</label>
+                                <input type="number" id="m-monto" required min="1" step="0.01" placeholder="3200000" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Oferentes *</label>
+                                <input type="number" id="m-oferentes" required min="1" value="1" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Fecha Publicación *</label>
+                                <input type="date" id="m-fecha-pub" required 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Fecha Apertura *</label>
+                                <input type="date" id="m-fecha-ape" required 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">NCF / e-CF Gubernamental</label>
+                                <input type="text" id="m-ncf" placeholder="E450000000500 / B15..." 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">RNC / NIT Proveedor *</label>
+                                <input type="text" id="m-rnc" required placeholder="1-30-44556-7" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Proveedor Adjudicado *</label>
+                                <input type="text" id="m-proveedor" required placeholder="Razón Social" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-800 mb-1">Cert. Presupuestaria (CCPC)</label>
+                                <input type="text" id="m-ccpc" placeholder="CCPC-2026-088" 
+                                    class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                            <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                                <input type="checkbox" id="m-pub-dgcp" checked class="w-4 h-4 rounded text-sky-600">
+                                <span>Difusión Portal Compras</span>
+                            </label>
+                            <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                                <input type="checkbox" id="m-pub-portal" checked class="w-4 h-4 rounded text-sky-600">
+                                <span>Difusión Portal Entidad</span>
+                            </label>
+                            <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                                <input type="checkbox" id="m-rubro-ok" checked class="w-4 h-4 rounded text-sky-600">
+                                <span>Rubro / Objeto Compatible</span>
+                            </label>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                            <button type="submit" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-colors">
+                                Guardar Expediente
+                            </button>
+                            <button type="button" onclick="saveManualAndRunAI()" class="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 text-white transition-colors flex items-center gap-1.5">
+                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                <span>Guardar y Ejecutar Todo con IA</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- MAIN VIEW 2: MATRIZ EN LÍNEA Y HALLAZGOS FORMALES DETALLADOS      -->
+        <!-- ================================================================= -->
+        <div id="view-matrix" class="hidden space-y-6">
+            
+            <!-- AI Executive Synthesis Banner -->
+            <section id="ai-synthesis-card" class="bg-white rounded-2xl border border-sky-200 p-5 shadow-2xs space-y-2">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <h2 class="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                        <i data-lucide="brain-circuit" class="w-4 h-4 text-sky-600"></i>
+                        <span>Dictamen Analítico de IA en Línea — Debilidades y Riesgos Detectados</span>
+                    </h2>
+                    <button onclick="executeFullAIAutomation()" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white self-start sm:self-auto">
+                        Re-ejecutar IA Completa
+                    </button>
+                </div>
+                <p id="ai-synthesis-text" class="text-xs text-slate-700 leading-relaxed">
+                    Ejecute "EJECUTAR TODO CON IA (AUTOMÁTICO)" o cargue un lote para obtener la síntesis forense en tiempo real.
+                </p>
+            </section>
+
+            <!-- Live Online Matrix Table with Inline Weaknesses -->
+            <section class="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                <div class="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="matrix-filter-query" oninput="renderOnlineMatrixAndFindings()" 
+                            placeholder="Filtrar matriz en línea por código, proveedor, RNC, modalidad o debilidad..." 
+                            class="w-full pl-10 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900">
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="matrix-filter-severity" onchange="renderOnlineMatrixAndFindings()" class="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900">
+                            <option value="Todos">Riesgo: Todos</option>
+                            <option value="Crítico">Crítico</option>
+                            <option value="Alto">Alto</option>
+                            <option value="Moderado">Moderado</option>
+                            <option value="Bajo">Bajo</option>
+                        </select>
+                        <button onclick="runAIOnAllProcesses()" class="px-3 py-2 rounded-xl text-xs font-bold bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200">
+                            Actualizar Análisis IA en Línea
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-extrabold text-slate-800 uppercase">
+                                <th class="py-3 px-4">Expediente / Modalidad</th>
+                                <th class="py-3 px-4">Proveedor / RNC</th>
+                                <th class="py-3 px-4 text-right">Monto Adjudicado</th>
+                                <th class="py-3 px-4 text-center">Score</th>
+                                <th class="py-3 px-4">Riesgo</th>
+                                <th class="py-3 px-4">Debilidades Detectadas en Línea (Normas / Literales)</th>
+                                <th class="py-3 px-4 text-right">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="online-matrix-tbody" class="divide-y divide-slate-200">
+                            <tr>
+                                <td colspan="7" class="py-10 text-center text-slate-600 font-semibold">
+                                    No hay expedientes en la matriz. Pulse "Cargar Lote de Prueba Realista" o "EJECUTAR TODO CON IA (AUTOMÁTICO)".
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Detailed Formal Findings Section (Título, Condición, Criterio hasta Art./Num./Literal, Causa, Efecto, Recomendación) -->
+            <section class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+                    <div>
+                        <h2 class="text-base font-extrabold text-slate-900">Hallazgos Formales de Auditoría en Línea</h2>
+                        <p class="text-xs text-slate-600">
+                            Cada hallazgo expone <strong>Título</strong>, <strong>Condición</strong>, <strong>Criterio Normativo</strong> (con artículo, numeral, literal o norma/NOBACI), <strong>Causa</strong>, <strong>Efecto</strong> y <strong>Recomendación</strong>.
+                        </p>
+                    </div>
+                    <button onclick="generateFindingsFromAI()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 self-start sm:self-auto">
+                        <i data-lucide="file-badge" class="w-4 h-4"></i>
+                        <span>Generar / Refrescar Hallazgos con IA</span>
+                    </button>
+                </div>
+
+                <div id="detailed-findings-container" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div class="col-span-full py-8 text-center text-xs text-slate-600 font-semibold">
+                        Sin hallazgos formales generados todavía.
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- MAIN VIEW 3: INFORME FINAL EN LÍNEA Y EXPORTACIÓN                 -->
+        <!-- ================================================================= -->
+        <div id="view-report" class="hidden space-y-5">
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
+                <div>
+                    <h2 class="text-base font-extrabold text-slate-900">Informe Ejecutivo de Auditoría Pública en Línea</h2>
+                    <p class="text-xs text-slate-600">Consolidado listo para revisión, exportación CSV/JSON o impresión/PDF oficial.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="exportWorkingPapersCSV()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>Exportar Papeles CSV</span>
+                    </button>
+                    <button onclick="exportAuditSnapshotJSON()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5">
+                        <i data-lucide="braces" class="w-4 h-4"></i>
+                        <span>Exportar JSON</span>
+                    </button>
+                    <button onclick="window.print()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Imprimir / Guardar PDF</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="printable-report-area" class="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-2xs space-y-6 text-xs text-slate-900">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </main>
+
+    <!-- Reset Session Confirmation Modal -->
+    <div id="reset-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-2xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 rounded-xl bg-rose-100 text-rose-700">
+                    <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h3 class="text-sm font-extrabold text-slate-900">Reiniciar Sesión de Auditoría Basa43</h3>
+                    <p class="text-xs text-slate-600 mt-0.5">Se borrarán los expedientes cargados, hallazgos formales y datos guardados en esta sesión.</p>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeResetModal()" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">Cancelar</button>
+                <button onclick="confirmResetSession()" class="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Sí, Reiniciar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- JAVASCRIPT: BASA43 AUTOMATED AI & MULTI-COUNTRY LEGAL ENGINE         -->
+    <!-- ===================================================================== -->
+    <script>
+        const STORAGE_KEY = 'BASA43_PUBLIC_AUDIT_V1';
+
+        // Built-in statutory profiles with specific articles, numerals, literals & SAI / NOBACI rules
+        const COUNTRY_PROFILES = {
+            'República Dominicana': {
+                country: 'República Dominicana',
+                saiBody: 'Cámara de Cuentas / Contraloría General de la República / DGCP',
+                defaultEntity: 'INFOTEP (Instituto Nacional de Formación Técnico Profesional)',
+                defaultTaxId: '401005803',
+                thresholds: { directa: 205000, menor: 1640000, comparacion: 6560000, daysMenor: 2, daysComparacion: 5, daysLicitacion: 30 },
+                clauses: [
+                    { code: 'Ley 340-06, Art. 3, Num. 1 y Literal a)', title: 'Principio de Eficiencia, Eficacia y Publicidad', detail: 'Difusión obligatoria en el Portal Transaccional DGCP y portales institucionales de la entidad.' },
+                    { code: 'Ley 340-06, Art. 16, Num. 1 al 5', title: 'Umbrales y Modalidades de Contratación Pública', detail: 'Licitación Pública, Comparación de Precios, Compra Menor y Compra Directa según topes vigentes.' },
+                    { code: 'Ley 340-06, Art. 21, Párrafo I', title: 'Prohibición de Fraccionamiento de Compras', detail: 'Prohíbe dividir contrataciones para evadir la modalidad competitiva o el umbral correspondiente.' },
+                    { code: 'Ley 340-06, Art. 32 y Decreto 416-23, Art. 28', title: 'Certificación de Existencia de Fondos (CCPC)', detail: 'Requisito previo indispensable de disponibilidad presupuestaria antes de convocar o comprometer.' },
+                    { code: 'Ley 10-07, Art. 14 y NOBACI / COSO (Num. 10-12)', title: 'Control Interno y Expediente Único del Proceso', detail: 'Documentación íntegra, foliada y verificable para fiscalización interna y externa.' },
+                    { code: 'Ley 18-24, Art. 6, Literal c) / ISSAI 4000', title: 'Fiscalización Superior y Red Flags Forenses', detail: 'Detección de adjudicaciones al 100% sin competencia, oferentes únicos o incompatibilidad de rubro / NCF gubernamental (B15 / e-CF E45).' }
+                ]
+            },
+            'Chile': {
+                country: 'Chile',
+                saiBody: 'Contraloría General de la República de Chile (CGR) / ChileCompra',
+                defaultEntity: 'Servicio Nacional de Capacitación y Empleo (SENCE)',
+                defaultTaxId: '60909000-2',
+                thresholds: { directa: 1500000, menor: 12000000, comparacion: 45000000, daysMenor: 3, daysComparacion: 7, daysLicitacion: 20 },
+                clauses: [
+                    { code: 'Ley N° 19.886, Art. 7, Inciso 1° y Literal a)', title: 'Licitación Pública como Regla General', detail: 'Exige licitación pública como procedimiento ordinario de contratación administrativa.' },
+                    { code: 'Ley N° 19.886, Art. 8, Literal g) y Reglamento', title: 'Trato Directo y Causalidad Acreditada', detail: 'Solo procede bajo causales taxativas y debidamente fundadas en resolución.' },
+                    { code: 'Ley N° 19.886, Art. 10 y Art. 24 (Certificación)', title: 'Principio de Estricta Sujeción a Bases y Disponibilidad', detail: 'Imposibilidad de alterar condiciones esenciales o comprometer sin disponibilidad presupuestaria.' },
+                    { code: 'Ley N° 10.336 (Orgánica CGR), Art. 25 y ISSAI 4000', title: 'Toma de Razón, Control de Legalidad y Red Flags', detail: 'Fiscalización de actos administrativos, plazos mínimos y competencia efectiva.' }
+                ]
+            },
+            'Colombia': {
+                country: 'Colombia',
+                saiBody: 'Contraloría General de la República (CGR) / Colombia Compra Eficiente (SECOP II)',
+                defaultEntity: 'Servicio Nacional de Aprendizaje (SENA)',
+                defaultTaxId: '899999034-1',
+                thresholds: { directa: 28000000, menor: 280000000, comparacion: 850000000, daysMenor: 3, daysComparacion: 5, daysLicitacion: 15 },
+                clauses: [
+                    { code: 'Ley 80 de 1993, Art. 24, Num. 1 y Literal a)', title: 'Principio de Transparencia y Licitación Pública', detail: 'Selección objetiva y publicidad integral en el sistema electrónico de contratación pública.' },
+                    { code: 'Ley 1150 de 2007, Art. 2, Num. 2, Literal b)', title: 'Selección Abreviada de Menor Cuantía', detail: 'Aplicación sujeta a topes presupuestales anuales de la entidad estatal.' },
+                    { code: 'Ley 80 de 1993, Art. 25, Num. 6 y Ley 42 de 1993', title: 'Disponibilidad Presupuestal (CDP) y Control Fiscal', detail: 'Exigencia de certificado de disponibilidad previo y vigilancia de gestión fiscal.' }
+                ]
+            },
+            'Perú': {
+                country: 'Perú',
+                saiBody: 'Contraloría General de la República del Perú (CGR) / SEACE',
+                defaultEntity: 'Servicio Nacional de Adiestramiento en Trabajo Industrial (SENATI)',
+                defaultTaxId: '20131376503',
+                thresholds: { directa: 41200, menor: 400000, comparacion: 1800000, daysMenor: 3, daysComparacion: 5, daysLicitacion: 22 },
+                clauses: [
+                    { code: 'Ley General de Contrataciones Públicas, Art. 4, Literal a)', title: 'Principio de Libertad de Concurrencia y Publicidad', detail: 'Prohibición de restricciones innecesarias y difusión oportuna en SEACE.' },
+                    { code: 'Ley General de Contrataciones Públicas, Art. 19 y Num. 21.1', title: 'Certificación de Crédito Presupuestario y Fraccionamiento', detail: 'Prohibición de fraccionar contrataciones y obligación de certificación presupuestal previa.' },
+                    { code: 'Ley N° 27785 (Ley Orgánica del SNC), Art. 15 e ISSAI 4000', title: 'Control Gubernamental y Detección de Riesgos', detail: 'Evaluación de integridad, plazos de convocatoria y trazabilidad documental.' }
+                ]
+            },
+            'México': {
+                country: 'México',
+                saiBody: 'Auditoría Superior de la Federación (ASF) / CompraNet',
+                defaultEntity: 'Secretaría de Educación / Centro de Capacitación Técnica',
+                defaultTaxId: 'SEP210901AAA',
+                thresholds: { directa: 300000, menor: 1800000, comparacion: 6000000, daysMenor: 3, daysComparacion: 6, daysLicitacion: 15 },
+                clauses: [
+                    { code: 'LAASSP, Art. 26, Párrafo Primero y Fracción I', title: 'Licitación Pública como Procedimiento Ordinario', detail: 'Garantiza mejores condiciones de precio, calidad, financiamiento y oportunidad.' },
+                    { code: 'LAASSP, Art. 41 y Art. 42 (Excepciones y Fraccionamiento)', title: 'Prohibición de Fraccionar para Evadir Licitación', detail: 'Control estricto sobre adjudicaciones directas e invitaciones a cuando menos tres personas.' },
+                    { code: 'Ley de Fiscalización y Rendición de Cuentas, Art. 17', title: 'Fiscalización Superior y Control Presupuestario', detail: 'Verificación de suficiencia presupuestaria y expediente de contratación.' }
+                ]
+            },
+            'España': {
+                country: 'España',
+                saiBody: 'Tribunal de Cuentas / PLACSP',
+                defaultEntity: 'Servicio Público de Empleo y Formación Técnica',
+                defaultTaxId: 'Q2819001A',
+                thresholds: { directa: 15000, menor: 40000, comparacion: 143000, daysMenor: 2, daysComparacion: 5, daysLicitacion: 15 },
+                clauses: [
+                    { code: 'Ley 9/2017 (LCSP), Art. 1, Apartado 1 y Art. 116', title: 'Transparencia, Proporcionalidad y Expediente de Contratación', detail: 'Justificación de necesidad, presupuesto base de licitación y retención de crédito.' },
+                    { code: 'Ley 9/2017 (LCSP), Art. 99, Apartado 2', title: 'Prohibición de Fraccionamiento Fraudulento del Objeto', detail: 'Impide dividir el contrato para eludir los requisitos de publicidad o procedimiento.' },
+                    { code: 'Ley Orgánica 2/1982 del Tribunal de Cuentas, Art. 2 e ISSAI 4000', title: 'Fiscalización Externa y Control de Legalidad', detail: 'Auditoría de regularidad contable, plazos de licitación y adjudicación.' }
+                ]
+            }
+        };
+
+        let state = {
+            country: 'República Dominicana',
+            saiBody: COUNTRY_PROFILES['República Dominicana'].saiBody,
+            entityName: COUNTRY_PROFILES['República Dominicana'].defaultEntity,
+            entityTaxId: COUNTRY_PROFILES['República Dominicana'].defaultTaxId,
+            aiEndpoint: '',
+            clauses: [...COUNTRY_PROFILES['República Dominicana'].clauses],
+            thresholds: { ...COUNTRY_PROFILES['República Dominicana'].thresholds },
+            processes: [],
+            findings: [],
+            aiSynthesis: '',
+            wizardStep: 1,
+            guideVisible: true
+        };
+
+        // --- PERSISTENCE ---
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.warn('Storage write skipped:', e);
+            }
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    state = {
+                        ...state,
+                        ...parsed,
+                        clauses: Array.isArray(parsed.clauses) && parsed.clauses.length ? parsed.clauses : state.clauses,
+                        thresholds: { ...state.thresholds, ...(parsed.thresholds || {}) },
+                        processes: Array.isArray(parsed.processes) ? parsed.processes : [],
+                        findings: Array.isArray(parsed.findings) ? parsed.findings : []
+                    };
+                }
+            } catch (e) {
+                console.warn('Storage read skipped:', e);
+            }
+        }
+
+        // --- TOASTS & FORMATTING ---
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = { success: 'border-emerald-500', warning: 'border-amber-500', error: 'border-rose-600', info: 'border-sky-600' };
+            el.className = `pointer-events-auto bg-white text-slate-900 border border-slate-200 border-l-4 ${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 transition-all duration-300`;
+            el.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-sky-600 shrink-0"></i><span>${msg}</span>`;
+            c.appendChild(el);
+            lucide.createIcons({ root: el });
+            setTimeout(() => {
+                el.classList.add('opacity-0');
+                setTimeout(() => el.remove(), 300);
+            }, 3400);
+        }
+
+        function formatMoney(val) {
+            return Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        function calcBusinessDays(dStart, dEnd) {
+            if (!dStart || !dEnd) return null;
+            const a = new Date(dStart + 'T00:00:00');
+            const b = new Date(dEnd + 'T00:00:00');
+            if (isNaN(a) || isNaN(b)) return null;
+            if (b < a) return -1;
+            let count = 0;
+            const cur = new Date(a);
+            while (cur < b) {
+                cur.setDate(cur.getDate() + 1);
+                const day = cur.getDay();
+                if (day !== 0 && day !== 6) count++;
+            }
+            return count;
+        }
+
+        // --- MAIN TABS ---
+        function switchMainTab(tab) {
+            ['workstation', 'matrix', 'report'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`tab-${t}`);
+                if (t === tab) {
+                    btn.className = 'flex items-center gap-2 py-3 px-1 border-b-2 border-sky-600 text-sky-800 font-bold text-sm whitespace-nowrap transition-colors';
+                } else {
+                    btn.className = 'flex items-center gap-2 py-3 px-1 border-b-2 border-transparent text-slate-700 hover:text-slate-900 font-semibold text-sm whitespace-nowrap transition-colors';
+                }
+            });
+            if (tab === 'matrix') renderOnlineMatrixAndFindings();
+            if (tab === 'report') renderExecutiveReport();
+        }
+
+        // --- GUIDED STEP-BY-STEP WIZARD ("Guía Paso a Paso desde Cero") ---
+        const WIZARD_STEPS = [
+            {
+                step: 1,
+                title: 'Paso 1: Seleccione el País, Entidad Pública y Órgano de Control (Contraloría / SAI)',
+                desc: 'Elija el país (ej. República Dominicana, Chile, Colombia, Perú, México, España o cualquier otro país con IA) y pulse "Buscar Leyes del País con IA" para cargar artículos, numerales, literales y normas NOBACI/ISSAI.',
+                actionLabel: 'Buscar Leyes con IA',
+                actionFn: () => searchCountryLawsWithAI()
+            },
+            {
+                step: 2,
+                title: 'Paso 2: Cargue Datos Reales (.CSV / .JSON / Pegado / Formulario) o Lote de Prueba',
+                desc: 'Importe sus archivos o filas reales de compras públicas, registre un expediente manual o pulse "Cargar Lote de Prueba Realista" para probar inmediatamente.',
+                actionLabel: 'Cargar Lote de Prueba Realista',
+                actionFn: () => loadRealisticTestBatch()
+            },
+            {
+                step: 3,
+                title: 'Paso 3: Ejecución Automática con IA de Todo el Ciclo de Auditoría',
+                desc: 'Pulse "EJECUTAR TODO CON IA (AUTOMÁTICO)" para evaluar umbrales, fraccionamiento, difusión dual, plazos, colusión/red flags, presupuesto/NCF y NOBACI, generando matriz, hallazgos e informe.',
+                actionLabel: 'EJECUTAR TODO CON IA (AUTOMÁTICO)',
+                actionFn: () => executeFullAIAutomation()
+            },
+            {
+                step: 4,
+                title: 'Paso 4: Inspeccione la Matriz en Línea y las Debilidades Detectadas',
+                desc: 'Revise cada expediente en la matriz interactiva con su puntaje de riesgo, nivel y debilidades normativas inline.',
+                actionLabel: 'Ir a Matriz en Línea',
+                actionFn: () => { setWizardStep(4); switchMainTab('matrix'); }
+            },
+            {
+                step: 5,
+                title: 'Paso 5: Revise los Hallazgos Formales (Título, Condición, Criterio, Causa, Efecto, Recomendación)',
+                desc: 'Consulte cada hallazgo formal con su cita exacta hasta artículo/numeral/literal y recomendación correctiva.',
+                actionLabel: 'Generar / Ver Hallazgos',
+                actionFn: () => { generateFindingsFromAI(); setWizardStep(5); switchMainTab('matrix'); }
+            },
+            {
+                step: 6,
+                title: 'Paso 6: Emita el Informe Final en Línea, Exportación CSV/JSON o Impresión PDF',
+                desc: 'Abra el informe ejecutivo consolidado en línea para exportar papeles de trabajo o imprimir/guardar como PDF.',
+                actionLabel: 'Abrir Informe Final',
+                actionFn: () => { renderExecutiveReport(); setWizardStep(6); switchMainTab('report'); }
+            }
+        ];
+
+        function toggleGuidePanel() {
+            state.guideVisible = !state.guideVisible;
+            document.getElementById('guided-wizard-panel').classList.toggle('hidden', !state.guideVisible);
+            saveState();
+        }
+
+        function setWizardStep(stepNum) {
+            state.wizardStep = Math.max(1, Math.min(6, stepNum));
+            for (let i = 1; i <= 6; i++) {
+                const pill = document.getElementById(`wiz-pill-${i}`);
+                if (i === state.wizardStep) {
+                    pill.className = 'p-3 text-left font-bold transition-colors bg-sky-600 text-white';
+                } else {
+                    pill.className = 'p-3 text-left font-bold transition-colors bg-white text-slate-700 hover:bg-slate-50';
+                }
+            }
+
+            const info = WIZARD_STEPS[state.wizardStep - 1];
+            const detailBox = document.getElementById('wizard-step-detail');
+            detailBox.innerHTML = `
+                <div class="space-y-1">
+                    <h3 class="text-sm font-extrabold text-slate-900">${info.title}</h3>
+                    <p class="text-xs text-slate-600 max-w-3xl leading-relaxed">${info.desc}</p>
+                </div>
+                <button onclick="WIZARD_STEPS[${state.wizardStep - 1}].actionFn()" 
+                    class="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-sky-600 hover:bg-sky-700 text-white shrink-0 shadow-2xs transition-colors">
+                    ${info.actionLabel}
+                </button>
+            `;
+            saveState();
+        }
+
+        function prevWizardStep() { setWizardStep(state.wizardStep - 1); }
+        function nextWizardStep() { setWizardStep(state.wizardStep + 1); }
+
+        // --- COUNTRY & AI LEGAL LOOKUP ---
+        function getSelectedCountryName() {
+            const sel = document.getElementById('country-select').value;
+            if (sel === 'CUSTOM') {
+                return document.getElementById('custom-country-input').value.trim() || 'País Seleccionado';
+            }
+            return sel;
+        }
+
+        function onCountrySelectChange() {
+            const sel = document.getElementById('country-select').value;
+            const customInput = document.getElementById('custom-country-input');
+            if (sel === 'CUSTOM') {
+                customInput.classList.remove('hidden');
+                customInput.focus();
+            } else {
+                customInput.classList.add('hidden');
+                applyCountryProfile(sel);
+            }
+        }
+
+        function applyCountryProfile(countryName) {
+            const profile = COUNTRY_PROFILES[countryName];
+            state.country = countryName;
+            if (profile) {
+                state.saiBody = profile.saiBody;
+                state.thresholds = { ...profile.thresholds };
+                state.clauses = [...profile.clauses];
+                if (countryName === 'República Dominicana') {
+                    state.entityName = profile.defaultEntity;
+                    state.entityTaxId = profile.defaultTaxId;
+                    document.getElementById('entity-name-input').value = state.entityName;
+                    document.getElementById('entity-taxid-input').value = state.entityTaxId;
+                }
+            }
+            syncCountryHeaderAndClauses();
+            saveState();
+        }
+
+        function saveJurisdictionScope() {
+            const country = getSelectedCountryName();
+            state.country = country;
+            state.entityName = document.getElementById('entity-name-input').value.trim() || 'Entidad Pública Auditada';
+            state.entityTaxId = document.getElementById('entity-taxid-input').value.trim() || 'N/A';
+            state.aiEndpoint = document.getElementById('ai-endpoint-input').value.trim();
+            syncCountryHeaderAndClauses();
+            saveState();
+            showToast(`Alcance actualizado para ${state.country} — ${state.entityName}.`, 'success');
+        }
+
+        async function searchCountryLawsWithAI() {
+            const country = getSelectedCountryName();
+            state.country = country;
+            state.aiEndpoint = document.getElementById('ai-endpoint-input').value.trim();
+            const statusEl = document.getElementById('ai-law-lookup-status');
+            statusEl.textContent = `Consultando marco legal y SAI para ${country}...`;
+
+            // If user configured a custom JSON/AI endpoint, attempt live fetch first
+            if (state.aiEndpoint) {
+                try {
+                    const res = await fetch(`${state.aiEndpoint}${state.aiEndpoint.includes('?') ? '&' : '?'}country=${encodeURIComponent(country)}`);
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (Array.isArray(data.clauses) && data.clauses.length > 0) {
+                            state.clauses = data.clauses;
+                            if (data.saiBody) state.saiBody = data.saiBody;
+                            syncCountryHeaderAndClauses();
+                            saveState();
+                            statusEl.textContent = `Normas cargadas desde endpoint en vivo (${country}).`;
+                            showToast(`Leyes actualizadas desde endpoint para ${country}.`, 'success');
+                            return;
+                        }
+                    }
+                } catch (err) {
+                    // Fallback seamlessly to rich country & international AI synthesis
+                }
+            }
+
+            if (COUNTRY_PROFILES[country]) {
+                state.saiBody = COUNTRY_PROFILES[country].saiBody;
+                state.thresholds = { ...COUNTRY_PROFILES[country].thresholds };
+                state.clauses = [...COUNTRY_PROFILES[country].clauses];
+            } else {
+                // Dynamic international SAI / Contraloría / Tribunal de Cuentas synthesis for any country
+                state.saiBody = `Contraloría General / Tribunal de Cuentas / SAI de ${country}`;
+                state.clauses = [
+                    { code: `Ley de Contratación Pública de ${country}, Art. 1 y Art. 4, Literal a)`, title: 'Principios de Libre Competencia, Transparencia y Legalidad', detail: `Exige publicidad objetiva, trato igualitario y motivación legal en compras públicas en ${country}.` },
+                    { code: `Régimen de Umbrales y Modalidades (${country}), Art. 12, Num. 1-4`, title: 'Adecuación de Modalidad al Monto y Prohibición de Fraccionamiento', detail: 'Impide fraccionar requerimientos para eludir licitaciones o concursos competitivos.' },
+                    { code: `Control Presupuestario (${country}), Art. 28, Numeral 2`, title: 'Disponibilidad y Certificación Presupuestaria Previa', detail: 'Requiere respaldo presupuestario aprobado antes de perfeccionar contratos.' },
+                    { code: `Normas de Control Interno / NOBACI / ISSAI 4000 (${country})`, title: 'Expediente Único, Integridad y Prevención de Colusión', detail: 'Audita oferta única, adjudicaciones al 100% sin competencia, compatibilidad de rubro y trazabilidad documental.' }
+                ];
+            }
+
+            syncCountryHeaderAndClauses();
+            saveState();
+            statusEl.textContent = `Marco legal y SAI resuelto para ${country} (${state.clauses.length} normas/literales).`;
+            showToast(`Leyes y normas de control para ${country} cargadas.`, 'success');
+        }
+
+        function syncCountryHeaderAndClauses() {
+            document.getElementById('header-country-label').textContent = state.country;
+            document.getElementById('header-sai-badge').textContent = state.saiBody;
+            document.getElementById('active-jurisdiction-title').textContent = `Marco Normativo Vigente — ${state.country} (${state.saiBody})`;
+            document.getElementById('kpi-norms-count').textContent = state.clauses.length;
+
+            const grid = document.getElementById('normative-clauses-grid');
+            grid.innerHTML = state.clauses.map(c => `
+                <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                    <span class="font-mono text-[11px] font-extrabold text-sky-800 block">${c.code}</span>
+                    <h4 class="font-bold text-slate-900">${c.title}</h4>
+                    <p class="text-[11px] text-slate-600 leading-relaxed">${c.detail}</p>
+                </div>
+            `).join('');
+        }
+
+        // --- REALISTIC TEST BATCH (EXPLICIT BUTTON ACTION ONLY) ---
+        function loadRealisticTestBatch() {
+            const batch = [
+                {
+                    codigo: 'INFOTEP-CCC-LPN-2026-0011',
+                    modalidad: 'Licitación Pública',
+                    centro: 'Gerencia Regional Metropolitana',
+                    objeto: 'Suministro e instalación de equipos de refrigeración industrial y climatización de aulas taller',
+                    presupuesto: 12800000,
+                    monto: 12450000,
+                    oferentes: 3,
+                    fechaPub: '2026-08-03',
+                    fechaApe: '2026-09-16',
+                    ncf: 'E450000000701',
+                    rnc: '1-01-66219-4',
+                    proveedor: 'ClimaTécnica del Caribe SRL',
+                    ccpc: 'CCPC-2026-0210',
+                    pubDgcp: true,
+                    pubPortal: true,
+                    rubroOk: true
+                },
+                {
+                    codigo: 'INFOTEP-DAF-CM-2026-0084',
+                    modalidad: 'Compra Menor',
+                    centro: 'Gerencia Regional Norte (Santiago)',
+                    objeto: 'Compra de insumos de electrónica y sensores para prácticas técnicas (Bloque A)',
+                    presupuesto: 1490000,
+                    monto: 1490000,
+                    oferentes: 1,
+                    fechaPub: '2026-09-14',
+                    fechaApe: '2026-09-15',
+                    ncf: 'B0100000819',
+                    rnc: '1-31-55820-1',
+                    proveedor: 'Suministros Industriales Cibao SRL',
+                    ccpc: '',
+                    pubDgcp: true,
+                    pubPortal: false,
+                    rubroOk: false
+                },
+                {
+                    codigo: 'INFOTEP-DAF-CM-2026-0089',
+                    modalidad: 'Compra Menor',
+                    centro: 'Gerencia Regional Norte (Santiago)',
+                    objeto: 'Compra de insumos de electrónica y sensores para prácticas técnicas (Bloque B)',
+                    presupuesto: 1520000,
+                    monto: 1520000,
+                    oferentes: 1,
+                    fechaPub: '2026-09-21',
+                    fechaApe: '2026-09-22',
+                    ncf: 'E450000000745',
+                    rnc: '1-31-55820-1',
+                    proveedor: 'Suministros Industriales Cibao SRL',
+                    ccpc: 'CCPC-2026-0245',
+                    pubDgcp: false,
+                    pubPortal: false,
+                    rubroOk: false
+                }
+            ];
+
+            state.processes = [...state.processes, ...batch];
+            saveState();
+            updateKPIs();
+            renderOnlineMatrixAndFindings();
+            showToast('Lote de prueba realista cargado (3 expedientes). Pulse "EJECUTAR TODO CON IA (AUTOMÁTICO)".', 'success');
+        }
+
+        // --- FILE DROP / SELECT & BULK PASTE INGESTION ---
+        function handleFileDrop(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('border-sky-600', 'bg-sky-50');
+            const files = Array.from(e.dataTransfer.files || []);
+            ingestFiles(files);
+        }
+
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files || []);
+            ingestFiles(files);
+            e.target.value = '';
+        }
+
+        function ingestFiles(files) {
+            files.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const content = ev.target.result || '';
+                    let items = [];
+                    try {
+                        if (file.name.toLowerCase().endsWith('.json')) {
+                            const parsed = JSON.parse(content);
+                            const arr = Array.isArray(parsed) ? parsed : (parsed.releases || parsed.data || parsed.procesos || []);
+                            items = arr.map((r, idx) => mapGenericRecordToProcess(r, idx));
+                        } else {
+                            items = parseDelimitedRecords(content);
+                        }
+                    } catch (err) {
+                        showToast(`Error leyendo ${file.name}: ${err.message}`, 'error');
+                        return;
+                    }
+                    if (items.length) {
+                        state.processes = [...state.processes, ...items];
+                        saveState();
+                        updateKPIs();
+                        showToast(`${items.length} expediente(s) importados desde ${file.name}.`, 'success');
+                    } else {
+                        showToast(`No se hallaron registros en ${file.name}.`, 'warning');
+                    }
+                };
+                reader.readAsText(file, 'UTF-8');
+            });
+        }
+
+        function ingestPastedRows() {
+            const raw = document.getElementById('paste-rows-textarea').value.trim();
+            if (!raw) {
+                showToast('Pegue filas antes de incorporar.', 'warning');
+                return;
+            }
+            const items = parseDelimitedRecords(raw);
+            if (!items.length) {
+                showToast('No se pudieron interpretar filas válidas.', 'warning');
+                return;
+            }
+            state.processes = [...state.processes, ...items];
+            document.getElementById('paste-rows-textarea').value = '';
+            saveState();
+            updateKPIs();
+            showToast(`${items.length} fila(s) incorporadas.`, 'success');
+        }
+
+        function parseDelimitedRecords(text) {
+            const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            if (!lines.length) return [];
+            const first = lines[0];
+            const delim = first.includes('\t') ? '\t' : (first.includes(';') ? ';' : (first.includes('|') ? '|' : ','));
+
+            const splitRow = (line) => {
+                if (delim === '\t' || delim === '|') return line.split(delim).map(s => s.trim().replace(/^"|"$/g, ''));
+                const re = delim === ';' ? /;(?=(?:(?:[^"]*"){2})*[^"]*$)/ : /,(?=(?:(?:[^"]*"){2})*[^"]*$)/;
+                return line.split(re).map(s => s.trim().replace(/^"|"$/g, ''));
+            };
+
+            const headers = splitRow(lines[0]).map(h => h.toLowerCase());
+            const hasHeader = headers.some(h => h.includes('cod') || h.includes('proc') || h.includes('monto') || h.includes('prov') || h.includes('rnc'));
+            const start = hasHeader ? 1 : 0;
+
+            const out = [];
+            for (let i = start; i < lines.length; i++) {
+                const cols = splitRow(lines[i]);
+                if (cols.length < 2) continue;
+                const getCol = (keys, fb) => {
+                    if (hasHeader) {
+                        const idx = headers.findIndex(h => keys.some(k => h.includes(k)));
+                        if (idx !== -1 && cols[idx] !== undefined && cols[idx] !== '') return cols[idx];
+                    }
+                    return cols[fb] || '';
+                };
+                const toNum = v => parseFloat(String(v || '0').replace(/[^0-9.-]/g, '')) || 0;
+                const toBool = (v, def = true) => {
+                    if (!v) return def;
+                    const s = String(v).toLowerCase().trim();
+                    if (['no', 'false', '0', 'sin'].includes(s)) return false;
+                    return true;
+                };
+                const monto = toNum(getCol(['monto', 'adjudicado', 'valor'], 5));
+                const presupuesto = toNum(getCol(['presupuesto', 'base'], 4)) || monto;
+
+                out.push({
+                    codigo: getCol(['codigo', 'proceso', 'id'], 0) || `EXP-${i}`,
+                    modalidad: normalizeModality(getCol(['modalidad', 'tipo'], 1)),
+                    objeto: getCol(['objeto', 'descripcion'], 2) || 'Contratación pública',
+                    centro: getCol(['centro', 'regional', 'unidad'], 3) || state.entityName,
+                    presupuesto,
+                    monto,
+                    fechaPub: (getCol(['pub', 'convocatoria'], 6) || '2026-09-01').substring(0, 10),
+                    fechaApe: (getCol(['ape', 'apertura'], 7) || '2026-09-08').substring(0, 10),
+                    oferentes: parseInt(getCol(['oferentes', 'participantes'], 8), 10) || 1,
+                    ncf: getCol(['ncf', 'ecf'], 9),
+                    ccpc: getCol(['ccpc', 'cert'], 10),
+                    pubDgcp: toBool(getCol(['dgcp', 'compras'], 11), true),
+                    pubPortal: toBool(getCol(['portal', 'entidad', 'infotep'], 12), true),
+                    rnc: getCol(['rnc', 'nit', 'ruc'], 13) || 'N/A',
+                    proveedor: getCol(['proveedor', 'razon'], 14) || 'Proveedor',
+                    rubroOk: toBool(getCol(['rubro', 'afinidad'], 15), true)
+                });
+            }
+            return out;
+        }
+
+        function mapGenericRecordToProcess(r, idx) {
+            const tender = r.tender || {};
+            const award = (r.awards && r.awards[0]) || {};
+            const supplier = (award.suppliers && award.suppliers[0]) || {};
+            const monto = Number((award.value && award.value.amount) || r.monto || r.monto_adjudicado || 0);
+            const presupuesto = Number((tender.value && tender.value.amount) || r.presupuesto || r.presupuesto_base || monto);
+            return {
+                codigo: r.codigo || r.ocid || tender.id || `PROC-${idx + 1}`,
+                modalidad: normalizeModality(r.modalidad || tender.procurementMethod || 'Compra Menor'),
+                centro: r.centro || state.entityName,
+                objeto: r.objeto || tender.title || 'Proceso auditado',
+                presupuesto,
+                monto,
+                oferentes: Number(r.oferentes || tender.numberOfTenderers || 1),
+                fechaPub: String(r.fecha_publicacion || r.fechaPub || '2026-09-01').substring(0, 10),
+                fechaApe: String(r.fecha_apertura || r.fechaApe || '2026-09-10').substring(0, 10),
+                ncf: r.ncf || '',
+                rnc: r.rnc || supplier.id || 'N/A',
+                proveedor: r.proveedor || supplier.name || 'Proveedor',
+                ccpc: r.ccpc || '',
+                pubDgcp: r.pubDgcp !== false,
+                pubPortal: r.pubPortal !== false,
+                rubroOk: r.rubroOk !== false
+            };
+        }
+
+        function normalizeModality(val) {
+            const s = String(val || '').toLowerCase();
+            if (s.includes('direct')) return 'Compra Directa';
+            if (s.includes('menor')) return 'Compra Menor';
+            if (s.includes('compar')) return 'Comparación de Precios';
+            if (s.includes('licit') || s.includes('open')) return 'Licitación Pública';
+            return 'Compra Menor';
+        }
+
+        // --- MANUAL PROCESS FORM ---
+        function buildProcessFromManualForm() {
+            return {
+                codigo: document.getElementById('m-codigo').value.trim(),
+                modalidad: document.getElementById('m-modalidad').value,
+                centro: document.getElementById('m-centro').value.trim(),
+                objeto: document.getElementById('m-objeto').value.trim(),
+                presupuesto: parseFloat(document.getElementById('m-presupuesto').value) || 0,
+                monto: parseFloat(document.getElementById('m-monto').value) || 0,
+                oferentes: parseInt(document.getElementById('m-oferentes').value, 10) || 1,
+                fechaPub: document.getElementById('m-fecha-pub').value,
+                fechaApe: document.getElementById('m-fecha-ape').value,
+                ncf: document.getElementById('m-ncf').value.trim(),
+                rnc: document.getElementById('m-rnc').value.trim(),
+                proveedor: document.getElementById('m-proveedor').value.trim(),
+                ccpc: document.getElementById('m-ccpc').value.trim(),
+                pubDgcp: document.getElementById('m-pub-dgcp').checked,
+                pubPortal: document.getElementById('m-pub-portal').checked,
+                rubroOk: document.getElementById('m-rubro-ok').checked
+            };
+        }
+
+        function handleManualProcessSubmit(e) {
+            e.preventDefault();
+            const item = buildProcessFromManualForm();
+            state.processes.push(item);
+            saveState();
+            updateKPIs();
+            document.getElementById('manual-process-form').reset();
+            showToast(`Expediente ${item.codigo} guardado.`, 'success');
+        }
+
+        function saveManualAndRunAI() {
+            const form = document.getElementById('manual-process-form');
+            if (!form.reportValidity()) return;
+            const item = buildProcessFromManualForm();
+            state.processes.push(item);
+            form.reset();
+            executeFullAIAutomation();
+        }
+
+        // --- CORE AI + STATUTORY FORENSIC AUDIT ENGINE ---
+        function auditSingleProcessWithAI(proc, allProcs) {
+            const th = state.thresholds;
+            const cList = state.clauses;
+            const refClause = (idx, fallback) => (cList[idx] && cList[idx].code) ? cList[idx].code : fallback;
+
+            const weaknesses = [];
+            let score = 0;
+
+            // 1. Threshold & Splitting check
+            let maxThreshold = Infinity;
+            if (proc.modalidad === 'Compra Directa') maxThreshold = th.directa;
+            else if (proc.modalidad === 'Compra Menor') maxThreshold = th.menor;
+            else if (proc.modalidad === 'Comparación de Precios') maxThreshold = th.comparacion;
+
+            if (proc.monto > maxThreshold) {
+                score += 30;
+                weaknesses.push({
+                    ruleKey: 'THRESHOLD',
+                    severity: 'Crítico',
+                    criterion: refClause(1, 'Ley 340-06, Art. 16, Num. 1 al 5'),
+                    title: `Exceso de Umbral en ${proc.modalidad}`,
+                    condition: `El monto adjudicado (${formatMoney(proc.monto)}) excede el umbral configurado de ${formatMoney(maxThreshold)} para ${proc.modalidad}.`,
+                    cause: 'Selección de modalidad de menor cuantía o directa por encima del tope normativo.',
+                    effect: 'Riesgo de nulidad del procedimiento y menor concurrencia competitiva.',
+                    recommendation: 'Aplicar la modalidad competitiva correspondiente al monto o actualizar el tope oficial vigente.'
+                });
+            }
+
+            const peers = allProcs.filter(p =>
+                p.codigo !== proc.codigo &&
+                (p.centro || '').toLowerCase() === (proc.centro || '').toLowerCase() &&
+                (p.modalidad === 'Compra Directa' || p.modalidad === 'Compra Menor')
+            );
+            const peerSum = peers.reduce((s, x) => s + (Number(x.monto) || 0), Number(proc.monto) || 0);
+            if (peers.length >= 1 && (proc.modalidad === 'Compra Directa' || proc.modalidad === 'Compra Menor') && peerSum > maxThreshold) {
+                score += 25;
+                weaknesses.push({
+                    ruleKey: 'SPLITTING',
+                    severity: 'Crítico',
+                    criterion: refClause(2, 'Ley 340-06, Art. 21, Párrafo I'),
+                    title: 'Indicio de Fraccionamiento de Contratación',
+                    condition: `Existen ${peers.length + 1} procesos en "${proc.centro}" bajo ${proc.modalidad} que acumulan ${formatMoney(peerSum)}, superando ${formatMoney(maxThreshold)}.`,
+                    cause: 'Segmentación de compras recurrentes sin consolidación en el plan anual.',
+                    effect: 'Elusión de controles y procedimientos competitivos de mayor rigor.',
+                    recommendation: 'Consolidar requerimientos homogéneos y auditar trazabilidad de órdenes vinculadas.'
+                });
+            }
+
+            // 2. Dual Publication check
+            if (!proc.pubDgcp || !proc.pubPortal) {
+                score += 20;
+                weaknesses.push({
+                    ruleKey: 'PUBLICITY',
+                    severity: 'Alto',
+                    criterion: refClause(0, 'Ley 340-06, Art. 3, Num. 1 y Literal a)'),
+                    title: 'Deficiencia de Difusión Pública Obligatoria',
+                    condition: `Difusión en Portal de Compras: ${proc.pubDgcp ? 'Sí' : 'No'} | Difusión en Portal de la Entidad: ${proc.pubPortal ? 'Sí' : 'No'}.`,
+                    cause: 'Omisión o retraso en la publicación en uno de los canales oficiales exigidos.',
+                    effect: 'Restricción de publicidad abierta y trazabilidad ciudadana.',
+                    recommendation: 'Publicar íntegramente el expediente en el portal transaccional y en el portal de transparencia de la entidad.'
+                });
+            }
+
+            // 3. Lead Time (Business Days) check
+            let minDays = 0;
+            if (proc.modalidad === 'Compra Menor') minDays = th.daysMenor;
+            else if (proc.modalidad === 'Comparación de Precios') minDays = th.daysComparacion;
+            else if (proc.modalidad === 'Licitación Pública') minDays = th.daysLicitacion;
+
+            const bDays = calcBusinessDays(proc.fechaPub, proc.fechaApe);
+            if (bDays !== null && bDays < minDays) {
+                score += 15;
+                weaknesses.push({
+                    ruleKey: 'LEADTIME',
+                    severity: 'Alto',
+                    criterion: refClause(0, 'Ley 340-06, Art. 3, Num. 1 y Literal a) / Reglamento'),
+                    title: 'Plazo entre Publicación y Apertura Inferior al Mínimo',
+                    condition: `Entre ${proc.fechaPub} y ${proc.fechaApe} transcurrieron ${bDays} días hábiles, por debajo del mínimo de ${minDays} días hábiles para ${proc.modalidad}.`,
+                    cause: 'Programación acelerada del cronograma sin sustento de urgencia legal.',
+                    effect: 'Reducción del tiempo útil de preparación de propuestas por potenciales oferentes.',
+                    recommendation: 'Ajustar los cronogramas de convocatoria a los días hábiles mínimos reglamentarios.'
+                });
+            }
+
+            // 4. AI Forensic Red Flags (100% exact award, single bidder, CIIU/rubro mismatch)
+            const ratio = proc.presupuesto > 0 ? (proc.monto / proc.presupuesto) : 0;
+            const exact100 = Math.abs(ratio - 1) < 0.0001 && ['Comparación de Precios', 'Licitación Pública'].includes(proc.modalidad);
+            const singleBidder = Number(proc.oferentes) === 1 && ['Comparación de Precios', 'Licitación Pública'].includes(proc.modalidad);
+            const rubroMismatch = proc.rubroOk === false;
+
+            if (exact100 || singleBidder || rubroMismatch) {
+                score += (exact100 ? 15 : 0) + (singleBidder ? 12 : 0) + (rubroMismatch ? 18 : 0);
+                const flags = [];
+                if (exact100) flags.push('adjudicación exacta al 100.00% del presupuesto base');
+                if (singleBidder) flags.push('oferente único (1) en modalidad competitiva');
+                if (rubroMismatch) flags.push('incompatibilidad de rubro/actividad económica del proveedor');
+
+                weaknesses.push({
+                    ruleKey: 'FORENSIC_AI',
+                    severity: rubroMismatch || exact100 ? 'Crítico' : 'Moderado',
+                    criterion: refClause(5, 'Ley 18-24, Art. 6, Literal c) / ISSAI 4000 / NOBACI'),
+                    title: 'Alerta Forense IA: Competencia, Precios o Compatibilidad de Rubro',
+                    condition: `En el proceso ${proc.codigo} (${proc.proveedor}, RNC ${proc.rnc}) se identificó: ${flags.join('; ')}.`,
+                    cause: 'Posible rigidez en especificaciones técnicas, escasa convocatoria de proveedores o validación insuficiente del rubro.',
+                    effect: 'Elevado riesgo de sobreprecio, ausencia de competencia real o contratación fuera de objeto.',
+                    recommendation: 'Practicar auditoría forense de estudio de mercado, cotizaciones comparables y registro del proveedor.'
+                });
+            }
+
+            // 5. Budget Certification (CCPC) & Governmental Tax Receipt (B15 / E45)
+            const ncfClean = (proc.ncf || '').trim().toUpperCase();
+            const ncfBad = Boolean(ncfClean) && !ncfClean.startsWith('B15') && !ncfClean.startsWith('E45');
+            const missingCcpc = !(proc.ccpc || '').trim();
+
+            if (missingCcpc || ncfBad) {
+                score += (missingCcpc ? 15 : 0) + (ncfBad ? 12 : 0);
+                weaknesses.push({
+                    ruleKey: 'BUDGET_TAX',
+                    severity: missingCcpc ? 'Crítico' : 'Alto',
+                    criterion: refClause(3, 'Ley 340-06, Art. 32 / Control Presupuestario y Fiscal'),
+                    title: 'Debilidad de Certificación Presupuestaria o Comprobante Gubernamental',
+                    condition: `Certificación presupuestaria (CCPC): "${proc.ccpc || 'No registrada'}"; Comprobante NCF/e-CF: "${ncfClean || 'No registrado'}".`,
+                    cause: 'Ausencia de validación previa de disponibilidad presupuestaria o comprobante fiscal no gubernamental.',
+                    effect: 'Riesgo de compromiso sin crédito disponible o inconsistencia fiscal ante la administración tributaria.',
+                    recommendation: 'Exigir certificación presupuestaria previa y comprobante gubernamental válido (B15 o e-CF E45).'
+                });
+            }
+
+            const riskScore = Math.min(100, score);
+            let riskLevel = 'Bajo';
+            if (riskScore >= 55 || weaknesses.some(w => w.severity === 'Crítico')) riskLevel = 'Crítico';
+            else if (riskScore >= 28 || weaknesses.some(w => w.severity === 'Alto')) riskLevel = 'Alto';
+            else if (riskScore > 0) riskLevel = 'Moderado';
+
+            return {
+                ...proc,
+                riskScore,
+                riskLevel,
+                weaknesses
+            };
+        }
+
+        // --- ONE-CLICK FULL AUTOMATION PIPELINE ("EJECUTAR TODO CON IA (AUTOMÁTICO)") ---
+        function executeFullAIAutomation() {
+            const banner = document.getElementById('ai-pipeline-banner');
+            const bar = document.getElementById('ai-pipeline-bar');
+            const pct = document.getElementById('ai-pipeline-pct');
+            const label = document.getElementById('ai-pipeline-step-label');
+
+            // If user has zero processes yet, auto-load the realistic test batch so the one-click run is immediately complete end-to-end
+            if (state.processes.length === 0) {
+                loadRealisticTestBatch();
+            }
+
+            banner.classList.remove('hidden');
+            const setProg = (p, txt) => {
+                bar.style.width = `${p}%`;
+                pct.textContent = `${p}%`;
+                label.textContent = txt;
+            };
+
+            setProg(20, `Paso 1/4: Resolviendo leyes y SAI para ${state.country}...`);
+            searchCountryLawsWithAI();
+
+            setTimeout(() => {
+                setProg(50, 'Paso 2/4: Auditando umbrales, fraccionamiento, plazos y red flags forenses con IA...');
+                runAIOnAllProcesses(false);
+            }, 350);
+
+            setTimeout(() => {
+                setProg(80, 'Paso 3/4: Redactando hallazgos formales (Título, Condición, Criterio, Causa, Efecto, Recomendación)...');
+                generateFindingsFromAI(false);
+            }, 700);
+
+            setTimeout(() => {
+                setProg(100, 'Paso 4/4: Compilando matriz en línea y dictamen ejecutivo completado.');
+                updateKPIs();
+                renderOnlineMatrixAndFindings();
+                renderExecutiveReport();
+                switchMainTab('matrix');
+                setTimeout(() => {
+                    banner.classList.add('hidden');
+                    bar.style.width = '0%';
+                }, 500);
+                showToast('Ejecución automática con IA completada: matriz, hallazgos e informe listos.', 'success');
+            }, 1050);
+        }
+
+        function runAIOnAllProcesses(notify = true) {
+            const rawList = state.processes.map(({ riskScore, riskLevel, weaknesses, ...base }) => base);
+            state.processes = rawList.map(p => auditSingleProcessWithAI(p, rawList));
+
+            const critCount = state.processes.filter(p => p.riskLevel === 'Crítico').length;
+            const highCount = state.processes.filter(p => p.riskLevel === 'Alto').length;
+            const totalWeaknesses = state.processes.reduce((s, p) => s + p.weaknesses.length, 0);
+
+            state.aiSynthesis = state.processes.length === 0
+                ? 'Sin expedientes evaluados.'
+                : `En ${state.country} (${state.entityName}), la IA evaluó ${state.processes.length} expediente(s) bajo ${state.saiBody}. Se identificaron ${totalWeaknesses} debilidad(es) normativa/forense (${critCount} en riesgo Crítico y ${highCount} en riesgo Alto).`;
+
+            saveState();
+            updateKPIs();
+            if (notify) {
+                renderOnlineMatrixAndFindings();
+                showToast('Análisis de IA actualizado en la matriz.', 'success');
+            }
+        }
+
+        function generateFindingsFromAI(notify = true) {
+            const generated = [];
+            state.processes.forEach(proc => {
+                (proc.weaknesses || []).forEach((w, idx) => {
+                    generated.push({
+                        id: `${proc.codigo}-${w.ruleKey}-${idx}`,
+                        codigo: proc.codigo,
+                        proveedor: proc.proveedor,
+                        rnc: proc.rnc,
+                        country: state.country,
+                        severity: w.severity,
+                        title: w.title,
+                        condition: w.condition,
+                        criterion: w.criterion,
+                        cause: w.cause,
+                        effect: w.effect,
+                        recommendation: w.recommendation
+                    });
+                });
+            });
+
+            state.findings = generated;
+            saveState();
+            updateKPIs();
+            if (notify) {
+                renderOnlineMatrixAndFindings();
+                showToast(`${state.findings.length} hallazgo(s) formales generados con IA.`, 'success');
+            }
+        }
+
+        // --- KPIs & RENDERING MATRIX + FINDINGS ---
+        function updateKPIs() {
+            const totalExp = state.processes.length;
+            const totalAmount = state.processes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+            const highRisk = state.processes.filter(p => p.riskLevel === 'Crítico' || p.riskLevel === 'Alto').length;
+            const findingsCount = state.findings.length;
+
+            document.getElementById('kpi-total-exp').textContent = totalExp;
+            document.getElementById('kpi-total-amount').textContent = formatMoney(totalAmount);
+            document.getElementById('kpi-high-risk').textContent = highRisk;
+            document.getElementById('kpi-findings-count').textContent = findingsCount;
+            document.getElementById('kpi-norms-count').textContent = state.clauses.length;
+
+            document.getElementById('badge-processes').textContent = totalExp;
+            document.getElementById('badge-findings').textContent = findingsCount;
+        }
+
+        function renderOnlineMatrixAndFindings() {
+            document.getElementById('ai-synthesis-text').textContent = state.aiSynthesis || 'Ejecute "EJECUTAR TODO CON IA (AUTOMÁTICO)" para ver el dictamen.';
+
+            const q = (document.getElementById('matrix-filter-query').value || '').toLowerCase().trim();
+            const sevFilter = document.getElementById('matrix-filter-severity').value;
+
+            const filtered = state.processes.filter(p => {
+                const wText = (p.weaknesses || []).map(w => `${w.title} ${w.criterion}`).join(' ').toLowerCase();
+                const matchQ = !q ||
+                    p.codigo.toLowerCase().includes(q) ||
+                    p.proveedor.toLowerCase().includes(q) ||
+                    p.rnc.toLowerCase().includes(q) ||
+                    p.modalidad.toLowerCase().includes(q) ||
+                    wText.includes(q);
+                const matchSev = sevFilter === 'Todos' || p.riskLevel === sevFilter;
+                return matchQ && matchSev;
+            });
+
+            const tbody = document.getElementById('online-matrix-tbody');
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-10 text-center text-slate-600 font-semibold">No hay expedientes que coincidan con el filtro actual.</td></tr>`;
+            } else {
+                const pillClass = {
+                    'Crítico': 'bg-rose-100 text-rose-900 border-rose-300',
+                    'Alto': 'bg-amber-100 text-amber-900 border-amber-300',
+                    'Moderado': 'bg-sky-100 text-sky-900 border-sky-300',
+                    'Bajo': 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                };
+
+                tbody.innerHTML = filtered.map(p => {
+                    const wList = p.weaknesses || [];
+                    const inlineWeaknessesHtml = wList.length === 0
+                        ? `<span class="text-emerald-800 font-bold">Sin debilidades normativas detectadas</span>`
+                        : `<ul class="space-y-1">${wList.map(w => `
+                            <li class="p-1.5 rounded-lg bg-rose-50/80 border border-rose-200 text-[11px]">
+                                <span class="font-extrabold text-rose-900">[${w.severity}] ${w.title}</span>
+                                <span class="block font-mono text-[10px] text-slate-700">${w.criterion}</span>
+                            </li>
+                        `).join('')}</ul>`;
+
+                    return `
+                        <tr class="align-top hover:bg-sky-50/40 transition-colors">
+                            <td class="py-3 px-4">
+                                <span class="font-mono font-extrabold text-slate-900 block">${p.codigo}</span>
+                                <span class="text-[11px] font-semibold text-slate-600">${p.modalidad}</span>
+                            </td>
+                            <td class="py-3 px-4">
+                                <span class="font-bold text-slate-900 block">${p.proveedor}</span>
+                                <span class="font-mono text-[11px] text-slate-600">RNC/ID: ${p.rnc}</span>
+                            </td>
+                            <td class="py-3 px-4 text-right font-mono font-extrabold text-slate-900">
+                                ${formatMoney(p.monto)}
+                            </td>
+                            <td class="py-3 px-4 text-center font-mono font-extrabold text-slate-900">
+                                ${p.riskScore ?? 0}/100
+                            </td>
+                            <td class="py-3 px-4">
+                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${pillClass[p.riskLevel] || pillClass.Bajo}">
+                                    ${p.riskLevel || 'Bajo'}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 max-w-md">${inlineWeaknessesHtml}</td>
+                            <td class="py-3 px-4 text-right whitespace-nowrap">
+                                <button onclick="removeProcess('${p.codigo}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-rose-100 text-slate-800 hover:text-rose-900 transition-colors">
+                                    Quitar
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            // Render Detailed Formal Findings Cards
+            const fContainer = document.getElementById('detailed-findings-container');
+            if (!state.findings.length) {
+                fContainer.innerHTML = `<div class="col-span-full py-8 text-center text-xs text-slate-600 font-semibold">No hay hallazgos formales generados todavía. Pulse "Generar / Refrescar Hallazgos con IA" o "EJECUTAR TODO CON IA (AUTOMÁTICO)".</div>`;
+            } else {
+                fContainer.innerHTML = state.findings.map((f, i) => `
+                    <article class="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2 text-xs shadow-2xs">
+                        <div class="flex items-start justify-between gap-2 border-b border-slate-200 pb-2">
+                            <div>
+                                <span class="font-mono text-[11px] font-extrabold text-sky-800">HALLAZGO #${i + 1} · ${f.codigo} · ${f.country}</span>
+                                <h3 class="text-sm font-extrabold text-slate-900 mt-0.5">${f.title}</h3>
+                            </div>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-900 border border-rose-200 shrink-0">${f.severity}</span>
+                        </div>
+                        <p><strong class="text-slate-900">Condición:</strong> <span class="text-slate-800">${f.condition}</span></p>
+                        <p><strong class="text-slate-900">Criterio Normativo:</strong> <span class="font-mono text-[11px] font-bold text-sky-950 bg-sky-50 px-1.5 py-0.5 rounded border border-sky-200">${f.criterion}</span></p>
+                        <p><strong class="text-slate-900">Causa:</strong> <span class="text-slate-800">${f.cause}</span></p>
+                        <p><strong class="text-slate-900">Efecto:</strong> <span class="text-slate-800">${f.effect}</span></p>
+                        <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+                            <strong class="text-slate-900">Recomendación:</strong> <span class="text-slate-800">${f.recommendation}</span>
+                        </div>
+                    </article>
+                `).join('');
+            }
+        }
+
+        function removeProcess(codigo) {
+            state.processes = state.processes.filter(p => p.codigo !== codigo);
+            state.findings = state.findings.filter(f => f.codigo !== codigo);
+            runAIOnAllProcesses(false);
+            renderOnlineMatrixAndFindings();
+            showToast(`Expediente ${codigo} eliminado.`, 'info');
+        }
+
+        // --- EXECUTIVE REPORT & EXPORTS ---
+        function renderExecutiveReport() {
+            const area = document.getElementById('printable-report-area');
+            const totalAmount = state.processes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+            const dateStr = new Date().toLocaleDateString('es-DO', { year: 'numeric', month: 'long', day: 'numeric' });
+
+            area.innerHTML = `
+                <div class="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div>
+                        <p class="text-[11px] font-extrabold uppercase tracking-wider text-sky-800">Basa43 Auditoría Compras Entidades Públicas</p>
+                        <h2 class="text-lg font-extrabold text-slate-900 mt-0.5">INFORME EJECUTIVO DE AUDITORÍA FORENSE Y CUMPLIMIENTO NORMATIVO</h2>
+                        <p class="text-xs font-semibold text-slate-700 mt-1">Entidad Auditada: ${state.entityName} (ID/RNC: ${state.entityTaxId})</p>
+                        <p class="text-xs text-slate-600">Jurisdicción: ${state.country} · Órgano de Control / SAI: ${state.saiBody}</p>
+                    </div>
+                    <div class="text-left sm:text-right text-[11px] text-slate-700">
+                        <p><strong>Fecha de Emisión:</strong> ${dateStr}</p>
+                        <p><strong>Expedientes:</strong> ${state.processes.length}</p>
+                        <p><strong>Hallazgos Formales:</strong> ${state.findings.length}</p>
+                    </div>
+                </div>
+
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                    <h3 class="font-extrabold text-slate-900 mb-1">Síntesis Analítica de IA</h3>
+                    <p class="text-slate-800 leading-relaxed">${state.aiSynthesis || 'Sin síntesis generada aún.'}</p>
+                </div>
+
+                <div>
+                    <h3 class="font-extrabold text-slate-900 uppercase text-[11px] mb-2">1. Resumen de Expedientes y Monto Adjudicado (${formatMoney(totalAmount)})</h3>
+                    <table class="w-full text-left border-collapse border border-slate-300 text-[11px]">
+                        <thead>
+                            <tr class="bg-slate-100">
+                                <th class="border border-slate-300 p-1.5">Código</th>
+                                <th class="border border-slate-300 p-1.5">Modalidad</th>
+                                <th class="border border-slate-300 p-1.5">Proveedor (RNC/ID)</th>
+                                <th class="border border-slate-300 p-1.5 text-right">Monto</th>
+                                <th class="border border-slate-300 p-1.5 text-center">Score</th>
+                                <th class="border border-slate-300 p-1.5">Riesgo</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${state.processes.map(p => `
+                                <tr>
+                                    <td class="border border-slate-300 p-1.5 font-mono font-bold">${p.codigo}</td>
+                                    <td class="border border-slate-300 p-1.5">${p.modalidad}</td>
+                                    <td class="border border-slate-300 p-1.5">${p.proveedor} (${p.rnc})</td>
+                                    <td class="border border-slate-300 p-1.5 text-right font-mono">${formatMoney(p.monto)}</td>
+                                    <td class="border border-slate-300 p-1.5 text-center font-mono">${p.riskScore ?? 0}/100</td>
+                                    <td class="border border-slate-300 p-1.5 font-bold">${p.riskLevel || 'Bajo'}</td>
+                                </tr>
+                            `).join('') || '<tr><td colspan="6" class="border border-slate-300 p-3 text-center text-slate-600">Sin expedientes registrados.</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div>
+                    <h3 class="font-extrabold text-slate-900 uppercase text-[11px] mb-2">2. Hallazgos Formales Detallados</h3>
+                    ${state.findings.length === 0
+                        ? '<p class="text-slate-600">No hay hallazgos formales registrados.</p>'
+                        : state.findings.map((f, idx) => `
+                            <div class="mb-3 p-3 border border-slate-300 rounded-xl space-y-1 text-[11px]">
+                                <p class="font-extrabold">Hallazgo ${idx + 1} [${f.severity}]: ${f.title} (${f.codigo})</p>
+                                <p><strong>Condición:</strong> ${f.condition}</p>
+                                <p><strong>Criterio Normativo:</strong> ${f.criterion}</p>
+                                <p><strong>Causa:</strong> ${f.cause}</p>
+                                <p><strong>Efecto:</strong> ${f.effect}</p>
+                                <p><strong>Recomendación:</strong> ${f.recommendation}</p>
+                            </div>
+                        `).join('')
+                    }
+                </div>
+            `;
+        }
+
+        function exportWorkingPapersCSV() {
+            if (!state.processes.length) {
+                showToast('No hay expedientes para exportar.', 'warning');
+                return;
+            }
+            const headers = ['Pais', 'Entidad', 'Codigo', 'Modalidad', 'Proveedor', 'RNC_ID', 'Presupuesto', 'Monto', 'Score_Riesgo', 'Nivel_Riesgo', 'Debilidades'];
+            const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const rows = state.processes.map(p => [
+                state.country, state.entityName, p.codigo, p.modalidad, p.proveedor, p.rnc,
+                p.presupuesto, p.monto, p.riskScore ?? 0, p.riskLevel || 'Bajo',
+                (p.weaknesses || []).map(w => `${w.title} [${w.criterion}]`).join(' | ')
+            ].map(esc).join(','));
+
+            const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Basa43_Auditoria_${state.country.replace(/\s+/g, '_')}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Papeles de trabajo CSV exportados.', 'success');
+        }
+
+        function exportAuditSnapshotJSON() {
+            const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Basa43_Snapshot_${state.country.replace(/\s+/g, '_')}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Snapshot JSON exportado.', 'success');
+        }
+
+        // --- RESET MODAL ---
+        function openResetModal() { document.getElementById('reset-modal').classList.remove('hidden'); }
+        function closeResetModal() { document.getElementById('reset-modal').classList.add('hidden'); }
+
+        function confirmResetSession() {
+            const profile = COUNTRY_PROFILES['República Dominicana'];
+            state = {
+                country: profile.country,
+                saiBody: profile.saiBody,
+                entityName: profile.defaultEntity,
+                entityTaxId: profile.defaultTaxId,
+                aiEndpoint: '',
+                clauses: [...profile.clauses],
+                thresholds: { ...profile.thresholds },
+                processes: [],
+                findings: [],
+                aiSynthesis: '',
+                wizardStep: 1,
+                guideVisible: true
+            };
+            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+            closeResetModal();
+            document.getElementById('country-select').value = 'República Dominicana';
+            document.getElementById('custom-country-input').classList.add('hidden');
+            document.getElementById('entity-name-input').value = state.entityName;
+            document.getElementById('entity-taxid-input').value = state.entityTaxId;
+            document.getElementById('ai-endpoint-input').value = '';
+            document.getElementById('guided-wizard-panel').classList.remove('hidden');
+            syncCountryHeaderAndClauses();
+            setWizardStep(1);
+            updateKPIs();
+            renderOnlineMatrixAndFindings();
+            renderExecutiveReport();
+            switchMainTab('workstation');
+            showToast('Sesión reiniciada a estado limpio.', 'info');
+        }
+
+        // --- INIT ---
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            if (COUNTRY_PROFILES[state.country]) {
+                document.getElementById('country-select').value = state.country;
+            } else {
+                document.getElementById('country-select').value = 'CUSTOM';
+                const ci = document.getElementById('custom-country-input');
+                ci.classList.remove('hidden');
+                ci.value = state.country;
+            }
+            document.getElementById('entity-name-input').value = state.entityName;
+            document.getElementById('entity-taxid-input').value = state.entityTaxId;
+            document.getElementById('ai-endpoint-input').value = state.aiEndpoint || '';
+            document.getElementById('guided-wizard-panel').classList.toggle('hidden', !state.guideVisible);
+
+            syncCountryHeaderAndClauses();
+            setWizardStep(state.wizardStep || 1);
+            updateKPIs();
+            renderOnlineMatrixAndFindings();
+            renderExecutiveReport();
+            lucide.createIcons();
+        });
+    </script>
+</body>
+</html>

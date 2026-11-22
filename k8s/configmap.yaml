@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basa43-config
+  namespace: basa43-prod
+  labels:
+    app.kubernetes.io/name: basa43-auditoria
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  LOG_LEVEL: "info"
+  APP_URL: "https://auditoria.basa43.gob.example"

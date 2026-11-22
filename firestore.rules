@@ -1,0 +1,192 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Shared Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'balderasantosyasociados@gmail.com'
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 140
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.role == 'auditor'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'country', 'saiBody', 'entityName', 'entityTaxId',
+          'auditType', 'periodStart', 'periodEnd', 'processesCount', 'findingsCount',
+          'highRiskCount', 'totalAmount', 'aiSynthesis', 'priorityActions',
+          'clauses', 'thresholds', 'processes', 'findings', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'country', 'saiBody', 'entityName', 'entityTaxId',
+          'unitCode', 'auditType', 'periodStart', 'periodEnd', 'processesCount',
+          'findingsCount', 'highRiskCount', 'totalAmount', 'aiSynthesis',
+          'priorityActions', 'clauses', 'thresholds', 'processes', 'findings',
+          'forensicInvestigation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 100
+        && data.saiBody is string && data.saiBody.size() >= 2 && data.saiBody.size() <= 240
+        && data.entityName is string && data.entityName.size() >= 2 && data.entityName.size() <= 240
+        && data.entityTaxId is string && data.entityTaxId.size() <= 80
+        && (!('unitCode' in data) || (data.unitCode is int && data.unitCode >= 0 && data.unitCode <= 999999))
+        && data.auditType in [
+          'forense_integral',
+          'cumplimiento_normativo',
+          'financiera_presupuestaria',
+          'desempeno_eficiencia',
+          'ti_datos_ocds',
+          'control_interno_nobaci'
+        ]
+        && data.periodStart is int && data.periodStart >= 1990 && data.periodStart <= 2035
+        && data.periodEnd is int && data.periodEnd >= data.periodStart && data.periodEnd <= 2035
+        && data.processesCount is int && data.processesCount >= 0 && data.processesCount <= 500
+        && data.findingsCount is int && data.findingsCount >= 0 && data.findingsCount <= 2000
+        && data.highRiskCount is int && data.highRiskCount >= 0 && data.highRiskCount <= 500
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.aiSynthesis is string && data.aiSynthesis.size() <= 12000
+        && data.priorityActions is list && data.priorityActions.size() <= 10
+        && (data.priorityActions.size() == 0 || (data.priorityActions[0] is string && data.priorityActions[0].size() <= 500))
+        && data.clauses is list && data.clauses.size() <= 25
+        && (data.clauses.size() == 0 || data.clauses[0] is map)
+        && data.thresholds is map
+        && data.processes is list && data.processes.size() <= 250
+        && (data.processes.size() == 0 || data.processes[0] is map)
+        && data.findings is list && data.findings.size() <= 250
+        && (data.findings.size() == 0 || data.findings[0] is map)
+        && (!('forensicInvestigation' in data) || data.forensicInvestigation is map)
+        && data.status in ['draft', 'published', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriveSyncLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fileName', 'driveFileId', 'mimeType', 'webViewLink', 'entityName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'auditId', 'fileName', 'driveFileId', 'mimeType', 'webViewLink', 'entityName', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && (!('auditId' in data) || isValidId(data.auditId))
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240
+        && data.driveFileId is string && data.driveFileId.size() >= 1 && data.driveFileId.size() <= 128
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 120
+        && data.webViewLink is string && data.webViewLink.size() >= 8 && data.webViewLink.size() <= 500
+        && data.webViewLink.matches('^https://.*$')
+        && data.entityName is string && data.entityName.size() >= 1 && data.entityName.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Match Blocks
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /audits/{auditId} {
+      allow get: if isVerifiedUser() && isValidId(auditId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidAuditRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidAuditRecord(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'archived'
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'aiSynthesis', 'priorityActions', 'processes', 'findings',
+                'processesCount', 'findingsCount', 'highRiskCount', 'totalAmount',
+                'forensicInvestigation', 'status', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(auditId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /driveSyncLogs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidDriveSyncLog(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(logId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

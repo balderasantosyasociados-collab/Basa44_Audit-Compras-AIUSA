@@ -19,7 +19,7 @@ function escapeHtml(v: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export async function downloadAuditDossierZip(params: {
+export interface DossierExportInput {
   snapshotName?: string;
   country: string;
   saiBody: string;
@@ -34,7 +34,11 @@ export async function downloadAuditDossierZip(params: {
   processes: AuditedProcess[];
   findings: FormalFinding[];
   fullStateForRestore: Record<string, unknown>;
-}): Promise<string> {
+}
+
+export async function buildAuditDossierZipBlob(
+  params: DossierExportInput,
+): Promise<{ blob: Blob; fileName: string; htmlReport: string }> {
   const zip = new JSZip();
   const yearlyRows = summarizeByYear(params.processes, params.findings);
   const totalAmount = params.processes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
@@ -276,6 +280,12 @@ export async function downloadAuditDossierZip(params: {
     .replace(/^_+|_+$/g, '')
     .slice(0, 36) || 'Entidad';
   const fileName = `Basa43_Expediente_${safeEntity}_${params.periodStart}-${params.periodEnd}.zip`;
+
+  return { blob, fileName, htmlReport };
+}
+
+export async function downloadAuditDossierZip(params: DossierExportInput): Promise<string> {
+  const { blob, fileName } = await buildAuditDossierZipBlob(params);
 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

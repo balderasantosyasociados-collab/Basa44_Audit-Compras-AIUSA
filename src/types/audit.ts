@@ -28,6 +28,7 @@ export type MainViewTab =
   | 'matrix'
   | 'report'
   | 'history'
+  | 'drive'
   | 'infrastructure';
 
 export interface NormativeClause {
@@ -200,3 +201,46 @@ export interface WizardStepInfo {
   desc: string;
   actionLabel: string;
 }
+
+export type CloudAuditStatus = 'draft' | 'published' | 'archived';
+
+export interface CloudAuditRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  country: string;
+  saiBody: string;
+  entityName: string;
+  entityTaxId: string;
+  unitCode?: number;
+  auditType: AuditTypeId;
+  periodStart: number;
+  periodEnd: number;
+  processesCount: number;
+  findingsCount: number;
+  highRiskCount: number;
+  totalAmount: number;
+  aiSynthesis: string;
+  priorityActions: string[];
+  clauses: NormativeClause[];
+  thresholds: CountryThresholds;
+  processes: AuditedProcess[];
+  findings: FormalFinding[];
+  forensicInvestigation?: ForensicInvestigationReport | null;
+  status: CloudAuditStatus;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface DriveSyncLogRecord {
+  id: string;
+  ownerId: string;
+  auditId?: string;
+  fileName: string;
+  driveFileId: string;
+  mimeType: string;
+  webViewLink: string;
+  entityName: string;
+  createdAtIso: string;
+}
+

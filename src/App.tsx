@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -7,6 +8,7 @@ import {
   Compass,
   FileCheck2,
   FolderArchive,
+  HardDrive,
   History,
   Layers,
   Menu,
@@ -20,7 +22,10 @@ import type {
   AuditedProcess,
   AuditSnapshot,
   AuditTypeId,
+  CloudAuditRecord,
+  CloudAuditStatus,
   CountryThresholds,
+  DriveSyncLogRecord,
   ForensicInvestigationReport,
   FormalFinding,
   MainViewTab,
@@ -36,11 +41,25 @@ import {
   mapGenericRecordToProcess,
   parseDelimitedRecords,
 } from './utils/auditEngine';
-import { downloadAuditDossierZip } from './utils/zipExporter';
+import { buildAuditDossierZipBlob, downloadAuditDossierZip } from './utils/zipExporter';
+import {
+  deleteCloudAudit,
+  googleSignIn,
+  initAuth,
+  logout,
+  recordDriveSyncLog,
+  saveCloudAudit,
+  subscribeDriveSyncLogs,
+  subscribeUserAudits,
+  updateCloudAuditStatus,
+  upsertUserProfile,
+} from './firebase';
 import { WorkstationView } from './components/WorkstationView';
 import { MatrixFindingsView } from './components/MatrixFindingsView';
 import { ExecutiveReportView } from './components/ExecutiveReportView';
 import { HistoryView } from './components/HistoryView';
+import { GoogleDriveView } from './components/GoogleDriveView';
+import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { InfrastructureView } from './components/InfrastructureView';
 
 const STORAGE_KEY = 'BASA43_PUBLIC_AUDIT_PROD_V1';
@@ -182,6 +201,14 @@ export default function App() {
   const [pipelinePct, setPipelinePct] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  // Firebase Auth + Firestore Cloud State + In-Memory Drive Access Token
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [cloudAudits, setCloudAudits] = useState<CloudAuditRecord[]>([]);
+  const [driveSyncLogs, setDriveSyncLogs] = useState<DriveSyncLogRecord[]>([]);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(auditState));
@@ -208,6 +235,64 @@ export default function App() {
     },
     [],
   );
+
+  // Initialize Firebase Authentication listener
+  useEffect(() => {
+    const unsubscribe = initAuth((u, token) => {
+      setFirebaseUser(u);
+      setDriveAccessToken(token);
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Attach Firestore real-time listeners strictly when auth is ready and user is authenticated
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setCloudAudits([]);
+      setDriveSyncLogs([]);
+      return;
+    }
+
+    const unsubAudits = subscribeUserAudits(
+      firebaseUser.uid,
+      (records) => setCloudAudits(records),
+      (err) => notify(`Firestore auditorías: ${err.message}`, 'warning'),
+    );
+    const unsubLogs = subscribeDriveSyncLogs(
+      firebaseUser.uid,
+      (logs) => setDriveSyncLogs(logs),
+      (err) => notify(`Firestore Drive bitácora: ${err.message}`, 'warning'),
+    );
+
+    return () => {
+      unsubAudits();
+      unsubLogs();
+    };
+  }, [authReady, firebaseUser, notify]);
+
+  const handleGoogleSignIn = async () => {
+    setIsAuthenticating(true);
+    try {
+      const { user, accessToken } = await googleSignIn();
+      setFirebaseUser(user);
+      setDriveAccessToken(accessToken);
+      await upsertUserProfile(user);
+      notify(`Conectado con Google: ${user.email}`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo completar el acceso con Google.';
+      notify(msg, 'error');
+    } finally {
+      setIsAuthenticating(false);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    await logout();
+    setFirebaseUser(null);
+    setDriveAccessToken(null);
+    notify('Sesión Google cerrada y token en memoria limpiado.', 'info');
+  };
 
   const handleSelectCountry = (countryName: string) => {
     const profile = COUNTRY_PROFILES[countryName];
@@ -1106,6 +1191,189 @@ export default function App() {
     notify('Sesión activa reiniciada (el historial guardado se conserva).', 'info');
   };
 
+  const handleSaveCurrentToCloud = async (customName?: string) => {
+    if (!firebaseUser) {
+      notify('Conecta tu cuenta Google para guardar auditorías en Firebase Firestore.', 'warning');
+      return;
+    }
+    const finalName =
+      (customName || '').trim() ||
+      `${auditState.entityName.slice(0, 32)} · ${auditState.periodStart}–${auditState.periodEnd}`;
+    try {
+      await saveCloudAudit(firebaseUser, {
+        name: finalName,
+        country: auditState.country,
+        saiBody: auditState.saiBody,
+        entityName: auditState.entityName,
+        entityTaxId: auditState.entityTaxId,
+        unitCode: auditState.unitCode,
+        auditType: auditState.auditType,
+        periodStart: auditState.periodStart,
+        periodEnd: auditState.periodEnd,
+        clauses: auditState.clauses,
+        thresholds: auditState.thresholds,
+        processes: auditState.processes,
+        findings: auditState.findings,
+        aiSynthesis: auditState.aiSynthesis,
+        priorityActions: auditState.priorityActions,
+        forensicInvestigation: auditState.forensicInvestigation,
+        status: 'draft',
+      });
+      notify(`Auditoría "${finalName}" guardada en Firebase Firestore.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Error guardando en Firestore.', 'error');
+    }
+  };
+
+  const handleRestoreCloudAudit = (rec: CloudAuditRecord, saveCurrentFirst: boolean) => {
+    if (saveCurrentFirst && auditState.processes.length > 0) {
+      const currentSnap = buildSnapshotObject(
+        `${auditState.entityName.slice(0, 28)} · ${auditState.periodStart}–${auditState.periodEnd} [Respaldo]`,
+        auditState,
+      );
+      setHistory((prev) => [currentSnap, ...prev]);
+    }
+    setAuditState((prev) => ({
+      ...prev,
+      country: rec.country,
+      saiBody: rec.saiBody,
+      entityName: rec.entityName,
+      entityTaxId: rec.entityTaxId,
+      unitCode: rec.unitCode ?? prev.unitCode,
+      auditType: rec.auditType || prev.auditType,
+      periodStart: rec.periodStart,
+      periodEnd: rec.periodEnd,
+      clauses: rec.clauses?.length ? rec.clauses : prev.clauses,
+      thresholds: rec.thresholds || prev.thresholds,
+      processes: rec.processes || [],
+      findings: rec.findings || [],
+      aiSynthesis: rec.aiSynthesis || '',
+      priorityActions: rec.priorityActions || [],
+      forensicInvestigation: rec.forensicInvestigation || null,
+    }));
+    setActiveTab('matrix');
+    notify(`Auditoría "${rec.name}" restaurada desde Firebase Firestore.`, 'success');
+  };
+
+  const handleUpdateCloudStatus = async (auditId: string, status: CloudAuditStatus) => {
+    try {
+      await updateCloudAuditStatus(auditId, status);
+      notify(`Estado actualizado a "${status}" en Firestore.`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'No se pudo actualizar el estado.', 'error');
+    }
+  };
+
+  const handleDeleteCloud = async (auditId: string) => {
+    try {
+      await deleteCloudAudit(auditId);
+      notify('Auditoría eliminada de Firebase Firestore.', 'info');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'No se pudo eliminar de Firestore.', 'error');
+    }
+  };
+
+  const handleBuildCurrentDossierForDrive = async () => {
+    if (auditState.processes.length === 0) return null;
+    const auditDef = AUDIT_TYPES[auditState.auditType] || AUDIT_TYPES.forense_integral;
+    const built = await buildAuditDossierZipBlob({
+      country: auditState.country,
+      saiBody: auditState.saiBody,
+      entityName: auditState.entityName,
+      entityTaxId: auditState.entityTaxId,
+      auditTypeLabel: auditDef.name,
+      periodStart: auditState.periodStart,
+      periodEnd: auditState.periodEnd,
+      aiSynthesis: auditState.aiSynthesis,
+      priorityActions: auditState.priorityActions,
+      forensicInvestigation: auditState.forensicInvestigation,
+      processes: auditState.processes,
+      findings: auditState.findings,
+      fullStateForRestore: {
+        country: auditState.country,
+        saiBody: auditState.saiBody,
+        entityName: auditState.entityName,
+        entityTaxId: auditState.entityTaxId,
+        unitCode: auditState.unitCode,
+        auditType: auditState.auditType,
+        periodStart: auditState.periodStart,
+        periodEnd: auditState.periodEnd,
+        clauses: auditState.clauses,
+        thresholds: auditState.thresholds,
+        processes: auditState.processes,
+        findings: auditState.findings,
+        aiSynthesis: auditState.aiSynthesis,
+        priorityActions: auditState.priorityActions,
+        forensicInvestigation: auditState.forensicInvestigation,
+      },
+    });
+    return {
+      ...built,
+      jsonSnapshot: JSON.stringify(auditState, null, 2),
+    };
+  };
+
+  const handleImportDriveText = (content: string, fileName: string) => {
+    try {
+      if (fileName.toLowerCase().endsWith('.json')) {
+        const parsed = JSON.parse(content) as
+          | Record<string, unknown>[]
+          | {
+              processes?: unknown[];
+              releases?: Record<string, unknown>[];
+              data?: Record<string, unknown>[];
+              procesos?: Record<string, unknown>[];
+            };
+        if (!Array.isArray(parsed) && Array.isArray(parsed.processes)) {
+          const snapParsed = parsed as Partial<AuditSnapshot> & Partial<PersistedAuditState>;
+          setAuditState((prev) => ({
+            ...prev,
+            entityName: snapParsed.entityName || prev.entityName,
+            entityTaxId: snapParsed.entityTaxId || prev.entityTaxId,
+            unitCode: snapParsed.unitCode ?? prev.unitCode,
+            auditType: snapParsed.auditType || prev.auditType,
+            periodStart: snapParsed.periodStart || prev.periodStart,
+            periodEnd: snapParsed.periodEnd || prev.periodEnd,
+            processes: snapParsed.processes as AuditedProcess[],
+            findings: Array.isArray(snapParsed.findings) ? snapParsed.findings : prev.findings,
+            aiSynthesis: snapParsed.aiSynthesis || prev.aiSynthesis,
+            priorityActions: Array.isArray(snapParsed.priorityActions)
+              ? snapParsed.priorityActions
+              : prev.priorityActions,
+            forensicInvestigation: snapParsed.forensicInvestigation || prev.forensicInvestigation,
+          }));
+          setActiveTab('matrix');
+          notify(`Snapshot "${fileName}" importado desde Google Drive.`, 'success');
+          return;
+        }
+        const arr = Array.isArray(parsed)
+          ? parsed
+          : parsed.releases || parsed.data || parsed.procesos || [];
+        const items = arr.map((r, idx) =>
+          mapGenericRecordToProcess(r, idx, auditState.entityName),
+        );
+        if (items.length > 0) {
+          handleIngestProcesses(items, `Drive: ${fileName}`);
+          setActiveTab('matrix');
+          return;
+        }
+      } else {
+        const items = parseDelimitedRecords(content, auditState.entityName);
+        if (items.length > 0) {
+          handleIngestProcesses(items, `Drive: ${fileName}`);
+          setActiveTab('matrix');
+          return;
+        }
+      }
+      notify(`No se encontraron filas de contratación válidas en "${fileName}".`, 'warning');
+    } catch (err) {
+      notify(
+        err instanceof Error ? `Error leyendo ${fileName}: ${err.message}` : 'Archivo inválido.',
+        'error',
+      );
+    }
+  };
+
   const totalAmount = auditState.processes.reduce((s, p) => s + (Number(p.monto) || 0), 0);
   const highRiskCount = auditState.processes.filter(
     (p) => p.riskLevel === 'Crítico' || p.riskLevel === 'Alto',
@@ -1127,9 +1395,15 @@ export default function App() {
     { id: 'report', label: 'Informe Ejecutivo', icon: FileCheck2 },
     {
       id: 'history',
-      label: 'Historial de Sesiones',
+      label: 'Historial y Nube',
       icon: History,
-      count: history.length,
+      count: history.length + cloudAudits.length,
+    },
+    {
+      id: 'drive',
+      label: 'Google Drive',
+      icon: HardDrive,
+      count: driveSyncLogs.length,
     },
     { id: 'infrastructure', label: 'Nube, K8s y Terraform', icon: Cloud },
   ];
@@ -1297,7 +1571,18 @@ export default function App() {
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-slate-200 space-y-1">
+            <div className="p-3 border-t border-slate-200 space-y-1.5">
+              {!firebaseUser && (
+                <div className="pb-1">
+                  <GoogleSignInButton
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      void handleGoogleSignIn();
+                    }}
+                    disabled={isAuthenticating}
+                  />
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1376,6 +1661,24 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!firebaseUser ? (
+              <div className="hidden md:block">
+                <GoogleSignInButton
+                  onClick={() => void handleGoogleSignIn()}
+                  disabled={isAuthenticating}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab('drive')}
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-900 border border-emerald-200 whitespace-nowrap"
+                title={`Conectado: ${firebaseUser.email || ''}`}
+              >
+                <HardDrive className="w-3.5 h-3.5 text-emerald-700" />
+                <span>{firebaseUser.displayName?.split(' ')[0] || 'Google'} · Drive</span>
+              </button>
+            )}
             <a
               href="/api/export/system-zip"
               download="basa43-sistema-full-produccion.zip"
@@ -1529,16 +1832,47 @@ export default function App() {
           {activeTab === 'history' && (
             <HistoryView
               snapshots={history}
+              cloudAudits={cloudAudits}
+              user={firebaseUser}
+              isAuthenticating={isAuthenticating}
               activeEntityName={auditState.entityName}
               activePeriodStart={auditState.periodStart}
               activePeriodEnd={auditState.periodEnd}
               activeProcessesCount={auditState.processes.length}
+              onSignInGoogle={handleGoogleSignIn}
               onSaveCurrentSnapshot={handleSaveCurrentSnapshot}
+              onSaveCurrentToCloud={handleSaveCurrentToCloud}
               onRestoreSnapshot={handleRestoreSnapshot}
+              onRestoreCloudAudit={handleRestoreCloudAudit}
+              onUpdateCloudAuditStatus={handleUpdateCloudStatus}
+              onDeleteCloudAudit={handleDeleteCloud}
               onRenameSnapshot={handleRenameSnapshot}
               onDeleteSnapshot={handleDeleteSnapshot}
               onDownloadSnapshotZip={(snap) => void handleExportDossierZip(snap)}
               onImportSnapshotJson={handleImportSnapshotJson}
+            />
+          )}
+
+          {activeTab === 'drive' && (
+            <GoogleDriveView
+              user={firebaseUser}
+              accessToken={driveAccessToken}
+              isAuthenticating={isAuthenticating}
+              activeEntityName={auditState.entityName}
+              activePeriodStart={auditState.periodStart}
+              activePeriodEnd={auditState.periodEnd}
+              activeProcessesCount={auditState.processes.length}
+              driveSyncLogs={driveSyncLogs}
+              onSignInGoogle={handleGoogleSignIn}
+              onSignOut={handleGoogleSignOut}
+              onTokenExpired={() => setDriveAccessToken(null)}
+              onBuildCurrentDossier={handleBuildCurrentDossierForDrive}
+              onRecordDriveSync={async (entry) => {
+                if (!firebaseUser) return;
+                await recordDriveSyncLog(firebaseUser, entry);
+              }}
+              onImportDriveText={handleImportDriveText}
+              onNotify={notify}
             />
           )}
 

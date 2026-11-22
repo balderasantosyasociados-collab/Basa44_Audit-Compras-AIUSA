@@ -1,0 +1,256 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile of an authenticated auditor.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["auditor"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AuditRecord": {
+      "title": "AuditRecord",
+      "description": "Cloud-persisted public procurement audit dossier.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "country": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "saiBody": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "entityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "entityTaxId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "unitCode": {
+          "type": "integer"
+        },
+        "auditType": {
+          "type": "string",
+          "enum": [
+            "forense_integral",
+            "cumplimiento_normativo",
+            "financiera_presupuestaria",
+            "desempeno_eficiencia",
+            "ti_datos_ocds",
+            "control_interno_nobaci"
+          ]
+        },
+        "periodStart": {
+          "type": "integer"
+        },
+        "periodEnd": {
+          "type": "integer"
+        },
+        "processesCount": {
+          "type": "integer"
+        },
+        "findingsCount": {
+          "type": "integer"
+        },
+        "highRiskCount": {
+          "type": "integer"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "aiSynthesis": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "priorityActions": {
+          "type": "array"
+        },
+        "clauses": {
+          "type": "array"
+        },
+        "thresholds": {
+          "type": "object"
+        },
+        "processes": {
+          "type": "array"
+        },
+        "findings": {
+          "type": "array"
+        },
+        "forensicInvestigation": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "country",
+        "saiBody",
+        "entityName",
+        "entityTaxId",
+        "auditType",
+        "periodStart",
+        "periodEnd",
+        "processesCount",
+        "findingsCount",
+        "highRiskCount",
+        "totalAmount",
+        "aiSynthesis",
+        "priorityActions",
+        "clauses",
+        "thresholds",
+        "processes",
+        "findings",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DriveSyncLog": {
+      "title": "DriveSyncLog",
+      "description": "Immutable record of an audit dossier exported to Google Drive.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "auditId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "driveFileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "webViewLink": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "entityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "fileName",
+        "driveFileId",
+        "mimeType",
+        "webViewLink",
+        "entityName",
+        "createdAt"
+      ]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Server-managed administrator grant document.",
+      "type": "object",
+      "properties": {
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private auditor user profiles isolated by owner UID."
+    },
+    "/audits/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditRecord" },
+      "description": "Saved procurement audit dossiers owned by individual auditors."
+    },
+    "/driveSyncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DriveSyncLog" },
+      "description": "History of audit dossiers uploaded to Google Drive."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Administrator registry (read-only for owner/admin)."
+    }
+  }
+}

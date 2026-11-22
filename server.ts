@@ -381,6 +381,10 @@ async function startServer(): Promise<void> {
         'docker-compose.yml',
         'DEPLOYMENT.md',
         'README.md',
+        'firebase-blueprint.json',
+        'firestore.rules',
+        'eslint.config.mjs',
+        'security_spec.md',
       ];
       const dirAllowlist = ['src', 'k8s', 'terraform', '.github', 'scripts'];
 

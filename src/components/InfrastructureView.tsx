@@ -32,7 +32,6 @@ export const InfrastructureView: React.FC = () => {
   const [copiedPath, setCopiedPath] = useState<string>('');
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [downloadingSystemZip, setDownloadingSystemZip] = useState<boolean>(false);
   const [githubRepoSlug, setGithubRepoSlug] = useState<string>('balderasantosyasociados/basa43-auditoria-compras-publicas');
   const [copiedGitCmd, setCopiedGitCmd] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -106,28 +105,6 @@ export const InfrastructureView: React.FC = () => {
     setTimeout(() => URL.revokeObjectURL(url), 3000);
   };
 
-  const handleDownloadSystemZip = async () => {
-    setDownloadingSystemZip(true);
-    setError('');
-    try {
-      const res = await fetch('/api/export/system-zip');
-      if (!res.ok) throw new Error('No se pudo generar el ZIP del sistema completo');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'basa43-sistema-full-produccion.zip';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error descargando ZIP del sistema');
-    } finally {
-      setDownloadingSystemZip(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Live Runtime Probes + Full System ZIP Download */}
@@ -146,19 +123,14 @@ export const InfrastructureView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-            <button
-              type="button"
-              onClick={() => void handleDownloadSystemZip()}
-              disabled={downloadingSystemZip}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white transition-colors whitespace-nowrap"
+            <a
+              href="/api/export/system-zip"
+              download="basa43-sistema-full-produccion.zip"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 text-white transition-colors whitespace-nowrap"
             >
               <FolderArchive className="w-4 h-4" />
-              <span>
-                {downloadingSystemZip
-                  ? 'Empaquetando ZIP...'
-                  : 'Descargar Sistema Full + IaC (.ZIP)'}
-              </span>
-            </button>
+              <span>Descargar Sistema Full + IaC (.ZIP)</span>
+            </a>
             <button
               type="button"
               onClick={() => void loadInfrastructureState()}
@@ -222,15 +194,14 @@ export const InfrastructureView: React.FC = () => {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleDownloadSystemZip()}
-            disabled={downloadingSystemZip}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white transition-colors whitespace-nowrap self-start md:self-auto"
+          <a
+            href="/api/export/system-zip"
+            download="basa43-sistema-full-produccion.zip"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition-colors whitespace-nowrap self-start md:self-auto"
           >
             <FolderArchive className="w-3.5 h-3.5" />
             <span>Descargar ZIP Final (.ZIP)</span>
-          </button>
+          </a>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">

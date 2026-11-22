@@ -4,25 +4,34 @@ import {
   AlertTriangle,
   BrainCircuit,
   CheckCircle2,
+  ExternalLink,
   FileBadge,
+  Globe2,
   Info,
   Search,
   Trash2,
 } from 'lucide-react';
-import type { AuditedProcess, FormalFinding, RiskLevel } from '../types/audit';
+import type {
+  AuditedProcess,
+  ForensicInvestigationReport,
+  FormalFinding,
+  RiskLevel,
+} from '../types/audit';
 import { formatMoney } from '../utils/auditEngine';
 import { extractProcessYear, summarizeByYear } from '../utils/multiYearAuditGenerator';
 
 interface MatrixFindingsViewProps {
   processes: AuditedProcess[];
   findings: FormalFinding[];
+  auditTypeLabel: string;
   aiSynthesis: string;
   priorityActions: string[];
+  forensicInvestigation: ForensicInvestigationReport | null;
   isSynthesizing: boolean;
   onReRunAI: () => void;
   onRefreshFindings: () => void;
   onRemoveProcess: (codigo: string) => void;
-  onLoadRealisticBatch: () => void;
+  onGoToInvestigate: () => void;
 }
 
 const RISK_FILTERS: Array<'Todos' | RiskLevel> = ['Todos', 'Crítico', 'Alto', 'Moderado', 'Bajo'];
@@ -63,13 +72,15 @@ function RiskSignal({ level }: { level: RiskLevel }) {
 export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
   processes,
   findings,
+  auditTypeLabel,
   aiSynthesis,
   priorityActions,
+  forensicInvestigation,
   isSynthesizing,
   onReRunAI,
   onRefreshFindings,
   onRemoveProcess,
-  onLoadRealisticBatch,
+  onGoToInvestigate,
 }) => {
   const [query, setQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState<'Todos' | RiskLevel>('Todos');
@@ -120,9 +131,11 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <BrainCircuit className="w-5 h-5 text-sky-700 shrink-0" />
-            <h2 className="text-sm font-bold text-slate-900">
-              Dictamen Analítico de IA — Debilidades y Riesgos Detectados
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Dictamen Analítico de IA · {auditTypeLabel}
+              </h2>
+            </div>
           </div>
           <button
             type="button"
@@ -130,13 +143,13 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
             disabled={isSynthesizing}
             className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white transition-colors whitespace-nowrap self-start sm:self-auto"
           >
-            {isSynthesizing ? 'Evaluando con IA...' : 'Re-ejecutar IA Completa'}
+            {isSynthesizing ? 'Evaluando con IA...' : 'Re-ejecutar IA Forense'}
           </button>
         </div>
 
         <p className="text-xs text-slate-700 leading-relaxed">
           {aiSynthesis ||
-            'Ejecute el análisis automático con IA o cargue expedientes para obtener el dictamen forense.'}
+            'Extraiga expedientes oficiales DGCP o cargue archivos reales y ejecute la investigación IA para obtener el dictamen forense.'}
         </p>
 
         {priorityActions.length > 0 && (
@@ -152,6 +165,54 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* Deep Forensic AI Investigation with Verified Google Search Grounding Sources */}
+      {forensicInvestigation && (
+        <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Globe2 className="w-5 h-5 text-sky-700 shrink-0" />
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Investigación Forense IA con Búsqueda Web Verificada ({forensicInvestigation.entityName})
+                </h2>
+                <p className="text-xs text-slate-600">
+                  {forensicInvestigation.auditTypeLabel} · Periodo {forensicInvestigation.periodStart}–{forensicInvestigation.periodEnd} · Modelo {forensicInvestigation.model}
+                </p>
+              </div>
+            </div>
+            <span className="font-mono text-[11px] text-slate-500">
+              {new Date(forensicInvestigation.investigatedAt).toLocaleString('es-DO')}
+            </span>
+          </div>
+
+          <div className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap bg-slate-50/70 p-4 rounded-lg border border-slate-200">
+            {forensicInvestigation.markdownAnalysis}
+          </div>
+
+          {forensicInvestigation.sources.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold text-slate-900">
+                Fuentes Públicas Verificadas (Google Search Grounding · {forensicInvestigation.sources.length})
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {forensicInvestigation.sources.map((src, idx) => (
+                  <a
+                    key={`${src.uri}-${idx}`}
+                    href={src.uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-xs text-sky-900 font-medium transition-colors"
+                  >
+                    <span className="truncate">{src.title || src.uri}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0 text-sky-700" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Multi-Year Annual Breakdown (shown when >1 year audited) */}
       {yearlySummary.length > 1 && (
@@ -287,14 +348,14 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
                 <tr>
                   <td colSpan={7} className="py-12 px-4 text-center space-y-3">
                     <p className="text-xs font-semibold text-slate-600">
-                      No hay expedientes auditados en la matriz actual.
+                      No hay expedientes reales cargados en la matriz actual.
                     </p>
                     <button
                       type="button"
-                      onClick={onLoadRealisticBatch}
+                      onClick={onGoToInvestigate}
                       className="px-4 py-2 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 text-white transition-colors"
                     >
-                      Cargar Lote de Prueba Realista
+                      Ir a Extraer Expedientes Reales (INFOTEP / DGCP)
                     </button>
                   </td>
                 </tr>
@@ -309,13 +370,40 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
                   <tr key={p.codigo} className="align-top hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4">
                       <span className="font-mono font-bold text-slate-900 block">{p.codigo}</span>
-                      <span className="text-xs text-slate-600">
+                      <span className="text-xs text-slate-600 block">
                         {p.modalidad} · {p.fechaPub}
                       </span>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        {p.sourceUrl && (
+                          <a
+                            href={p.sourceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
+                          >
+                            <span>Portal DGCP</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                        {p.contractUrl && (
+                          <a
+                            href={p.contractUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                          >
+                            <span>Contrato</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <span className="font-semibold text-slate-900 block">{p.proveedor}</span>
-                      <span className="font-mono text-xs text-slate-600">ID: {p.rnc}</span>
+                      <span className="font-mono text-xs text-slate-600 block">
+                        ID: {p.rnc}
+                        {p.supplierStatus ? ` · RPE: ${p.supplierStatus}` : ''}
+                      </span>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
                       {formatMoney(p.monto)}
@@ -420,8 +508,36 @@ export const MatrixFindingsView: React.FC<MatrixFindingsViewProps> = ({
                 <p className="text-slate-700 leading-relaxed">
                   <strong className="text-slate-900">Efecto:</strong> {f.effect}
                 </p>
-                <div className="pt-2 border-t border-slate-200 text-slate-700 leading-relaxed">
-                  <strong className="text-slate-900">Recomendación:</strong> {f.recommendation}
+                <div className="pt-2 border-t border-slate-200 text-slate-700 leading-relaxed flex flex-col gap-1.5">
+                  <div>
+                    <strong className="text-slate-900">Recomendación:</strong> {f.recommendation}
+                  </div>
+                  {(f.sourceUrl || f.contractUrl) && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      {f.sourceUrl && (
+                        <a
+                          href={f.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline"
+                        >
+                          <span>Verificar Proceso Oficial</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {f.contractUrl && (
+                        <a
+                          href={f.contractUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                        >
+                          <span>Verificar Contrato Oficial</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               </article>
             ))}

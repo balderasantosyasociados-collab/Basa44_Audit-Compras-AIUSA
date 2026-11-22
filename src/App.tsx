@@ -19,13 +19,16 @@ import {
 import type {
   AuditedProcess,
   AuditSnapshot,
+  AuditTypeId,
   CountryThresholds,
+  ForensicInvestigationReport,
   FormalFinding,
   MainViewTab,
   NormativeClause,
   ProcurementProcess,
 } from './types/audit';
-import { COUNTRY_PROFILES, REALISTIC_TEST_BATCH } from './data/countryProfiles';
+import { AUDIT_TYPES } from './data/auditTypes';
+import { COUNTRY_PROFILES } from './data/countryProfiles';
 import {
   auditSingleProcess,
   buildFormalFindings,
@@ -33,10 +36,6 @@ import {
   mapGenericRecordToProcess,
   parseDelimitedRecords,
 } from './utils/auditEngine';
-import {
-  generateMultiYearAuditDataset,
-  resolveEntityFromInput,
-} from './utils/multiYearAuditGenerator';
 import { downloadAuditDossierZip } from './utils/zipExporter';
 import { WorkstationView } from './components/WorkstationView';
 import { MatrixFindingsView } from './components/MatrixFindingsView';
@@ -59,6 +58,8 @@ interface PersistedAuditState {
   saiBody: string;
   entityName: string;
   entityTaxId: string;
+  unitCode?: number;
+  auditType: AuditTypeId;
   periodStart: number;
   periodEnd: number;
   clauses: NormativeClause[];
@@ -67,6 +68,7 @@ interface PersistedAuditState {
   findings: FormalFinding[];
   aiSynthesis: string;
   priorityActions: string[];
+  forensicInvestigation: ForensicInvestigationReport | null;
   wizardStep: number;
   guideVisible: boolean;
 }
@@ -79,7 +81,9 @@ function createInitialState(): PersistedAuditState {
     saiBody: DEFAULT_PROFILE.saiBody,
     entityName: DEFAULT_PROFILE.defaultEntity,
     entityTaxId: DEFAULT_PROFILE.defaultTaxId,
-    periodStart: CURRENT_YEAR - 4,
+    unitCode: 581,
+    auditType: 'forense_integral',
+    periodStart: CURRENT_YEAR,
     periodEnd: CURRENT_YEAR,
     clauses: [...DEFAULT_PROFILE.clauses],
     thresholds: { ...DEFAULT_PROFILE.thresholds },
@@ -87,6 +91,7 @@ function createInitialState(): PersistedAuditState {
     findings: [],
     aiSynthesis: '',
     priorityActions: [],
+    forensicInvestigation: null,
     wizardStep: 1,
     guideVisible: true,
   };
@@ -111,6 +116,8 @@ function buildSnapshotObject(
     saiBody: stateToSave.saiBody,
     entityName: stateToSave.entityName,
     entityTaxId: stateToSave.entityTaxId,
+    unitCode: stateToSave.unitCode,
+    auditType: stateToSave.auditType,
     periodStart: stateToSave.periodStart,
     periodEnd: stateToSave.periodEnd,
     processesCount: stateToSave.processes.length,
@@ -123,6 +130,7 @@ function buildSnapshotObject(
     findings: [...stateToSave.findings],
     aiSynthesis: stateToSave.aiSynthesis,
     priorityActions: [...stateToSave.priorityActions],
+    forensicInvestigation: stateToSave.forensicInvestigation || null,
   };
 }
 
@@ -169,6 +177,7 @@ export default function App() {
   const [lawLookupStatus, setLawLookupStatus] = useState('');
   const [isLookingUpLaws, setIsLookingUpLaws] = useState(false);
   const [isRunningAI, setIsRunningAI] = useState(false);
+  const [investigationStatus, setInvestigationStatus] = useState('');
   const [pipelineStepLabel, setPipelineStepLabel] = useState('');
   const [pipelinePct, setPipelinePct] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -217,12 +226,18 @@ export default function App() {
     setLawLookupStatus(`Marco normativo base cargado para ${countryName}.`);
   };
 
-  const handleUpdateScope = (entityName: string, entityTaxId: string, country: string) => {
+  const handleUpdateScope = (
+    entityName: string,
+    entityTaxId: string,
+    country: string,
+    unitCode?: number,
+  ) => {
     setAuditState((prev) => ({
       ...prev,
       country: country || prev.country,
       entityName: entityName.trim() || 'Entidad Pública Auditada',
       entityTaxId: entityTaxId.trim() || 'N/A',
+      unitCode: typeof unitCode === 'number' ? unitCode : prev.unitCode,
     }));
     notify(`Alcance actualizado para ${country} · ${entityName}.`, 'success');
   };
@@ -295,24 +310,54 @@ export default function App() {
       country: string,
       entityName: string,
       saiBody: string,
+      auditType: AuditTypeId = 'forense_integral',
     ) => {
       const audited = rawProcs.map((p) =>
-        auditSingleProcess(p, rawProcs, thresholds, clauses),
+        auditSingleProcess(p, rawProcs, thresholds, clauses, auditType),
       );
       const findings = buildFormalFindings(audited, country);
       const critCount = audited.filter((p) => p.riskLevel === 'Crítico').length;
       const highCount = audited.filter((p) => p.riskLevel === 'Alto').length;
       const totalWeaknesses = audited.reduce((s, p) => s + p.weaknesses.length, 0);
+      const auditLabel = (AUDIT_TYPES[auditType] || AUDIT_TYPES.forense_integral).name;
 
       const summary =
         audited.length === 0
           ? 'Sin expedientes evaluados.'
-          : `En ${country} (${entityName}), se evaluaron ${audited.length} expediente(s) bajo ${saiBody}. Se detectaron ${totalWeaknesses} debilidad(es) normativa/forense (${critCount} en riesgo Crítico y ${highCount} en riesgo Alto).`;
+          : `[${auditLabel}] En ${country} (${entityName}), se evaluaron ${audited.length} expediente(s) reales bajo ${saiBody}. Se detectaron ${totalWeaknesses} debilidad(es) normativa/forense (${critCount} Crítico y ${highCount} Alto).`;
 
       return { audited, findings, summary };
     },
     [],
   );
+
+  const handleSelectAuditType = (nextType: AuditTypeId) => {
+    setAuditState((prev) => {
+      if (prev.processes.length === 0) {
+        return { ...prev, auditType: nextType };
+      }
+      const rawProcs = prev.processes.map(
+        ({ riskScore: _rs, riskLevel: _rl, weaknesses: _w, ...base }) => base,
+      );
+      const { audited, findings, summary } = reAuditBatch(
+        rawProcs,
+        prev.thresholds,
+        prev.clauses,
+        prev.country,
+        prev.entityName,
+        prev.saiBody,
+        nextType,
+      );
+      return {
+        ...prev,
+        auditType: nextType,
+        processes: audited,
+        findings,
+        aiSynthesis: summary,
+      };
+    });
+    notify(`Tipo de auditoría cambiado a: ${AUDIT_TYPES[nextType].name}.`, 'info');
+  };
 
   const handleIngestProcesses = (items: ProcurementProcess[], sourceLabel: string) => {
     setAuditState((prev) => {
@@ -327,6 +372,7 @@ export default function App() {
         prev.country,
         prev.entityName,
         prev.saiBody,
+        prev.auditType,
       );
       return {
         ...prev,
@@ -335,11 +381,7 @@ export default function App() {
         aiSynthesis: summary,
       };
     });
-    notify(`${items.length} expediente(s) incorporados (${sourceLabel}).`, 'success');
-  };
-
-  const handleLoadRealisticBatch = () => {
-    handleIngestProcesses(REALISTIC_TEST_BATCH, 'Lote de Prueba Realista');
+    notify(`${items.length} expediente(s) reales incorporados (${sourceLabel}).`, 'success');
   };
 
   const handleParseFiles = (files: File[]) => {
@@ -400,13 +442,14 @@ export default function App() {
     saiBody: string;
     entityName: string;
     entityTaxId: string;
+    auditTypeLabel: string;
     audited: AuditedProcess[];
     findings: FormalFinding[];
     fallbackSummary: string;
   }): Promise<{ synthesis: string; priorityActions: string[] }> => {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 9000);
+      const timer = setTimeout(() => controller.abort(), 12000);
       const res = await fetch('/api/ai/audit-synthesis', {
         method: 'POST',
         signal: controller.signal,
@@ -416,6 +459,7 @@ export default function App() {
           saiBody: params.saiBody,
           entityName: params.entityName,
           entityTaxId: params.entityTaxId,
+          auditTypeLabel: params.auditTypeLabel,
           processes: params.audited.slice(0, 80).map((p) => ({
             codigo: p.codigo,
             modalidad: p.modalidad,
@@ -449,18 +493,298 @@ export default function App() {
     return { synthesis: params.fallbackSummary, priorityActions: [] };
   };
 
-  const handleExecuteAllAI = async () => {
+  const runForensicSearchGroundingSafe = async (params: {
+    country: string;
+    saiBody: string;
+    entityName: string;
+    entityTaxId: string;
+    auditType: AuditTypeId;
+    periodStart: number;
+    periodEnd: number;
+    audited: AuditedProcess[];
+    findings: FormalFinding[];
+  }): Promise<{ report: ForensicInvestigationReport | null; error?: string }> => {
+    const auditDef = AUDIT_TYPES[params.auditType] || AUDIT_TYPES.forense_integral;
+    const totalAmt = params.audited.reduce((s, p) => s + (Number(p.monto) || 0), 0);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 22000);
+      const res = await fetch('/api/ai/forensic-investigate', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          country: params.country,
+          saiBody: params.saiBody,
+          entityName: params.entityName,
+          entityTaxId: params.entityTaxId,
+          auditType: params.auditType,
+          auditTypeLabel: auditDef.name,
+          periodStart: params.periodStart,
+          periodEnd: params.periodEnd,
+          processesCount: params.audited.length,
+          totalAmount: totalAmt,
+          sampleProcesses: params.audited.slice(0, 25).map((p) => ({
+            codigo: p.codigo,
+            modalidad: p.modalidad,
+            monto: p.monto,
+            presupuesto: p.presupuesto,
+            proveedor: p.proveedor,
+            rnc: p.rnc,
+            riskLevel: p.riskLevel,
+            fechaPub: p.fechaPub,
+            plannedPacc: p.plannedPacc,
+            supplierStatus: p.supplierStatus,
+          })),
+          realFindingsSummary: params.findings.slice(0, 30).map((f) => ({
+            codigo: f.codigo,
+            severity: f.severity,
+            title: f.title,
+            condition: f.condition,
+          })),
+        }),
+      });
+      clearTimeout(timer);
+
+      const data = await res.json();
+      if (!res.ok) {
+        return { report: null, error: data.error || 'Investigación web IA no disponible.' };
+      }
+      return { report: data as ForensicInvestigationReport };
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Tiempo de espera excedido consultando fuentes web IA.'
+          : 'No se pudo completar la consulta web IA.';
+      return { report: null, error: msg };
+    }
+  };
+
+  const handleRunRealDgcpInvestigation = async (params: {
+    unitCode: number;
+    entityName: string;
+    entityTaxId: string;
+    startYear: number;
+    endYear: number;
+    maxRecords: number;
+    auditType: AuditTypeId;
+    autoArchivePrevious: boolean;
+  }) => {
+    const start = Math.min(params.startYear, params.endYear);
+    const end = Math.min(Math.max(params.startYear, params.endYear), start + 19);
+    const auditDef = AUDIT_TYPES[params.auditType] || AUDIT_TYPES.forense_integral;
+
     setIsRunningAI(true);
-    setPipelineStepLabel('Paso 1/3: Preparando lote y marco normativo...');
-    setPipelinePct(25);
+    setInvestigationStatus(`Consultando Datos Abiertos DGCP para UC-${params.unitCode}...`);
+    setPipelineStepLabel(`Paso 1/4: Extrayendo expedientes y contratos reales DGCP (${params.entityName})...`);
+    setPipelinePct(22);
 
-    const baseRaw: ProcurementProcess[] =
-      auditState.processes.length > 0
-        ? auditState.processes.map(({ riskScore: _rs, riskLevel: _rl, weaknesses: _w, ...base }) => base)
-        : REALISTIC_TEST_BATCH;
+    if (params.autoArchivePrevious && auditState.processes.length > 0) {
+      const archiveName = `${auditState.entityName.slice(0, 28)} (${auditState.periodStart}–${auditState.periodEnd}) [Auto]`;
+      const prevSnap = buildSnapshotObject(archiveName, auditState);
+      setHistory((prev) => [prevSnap, ...prev]);
+    }
 
-    setPipelineStepLabel('Paso 2/3: Ejecutando matriz de riesgos, umbrales y red flags...');
+    try {
+      const dgcpRes = await fetch('/api/dgcp/investigate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          unitCode: params.unitCode,
+          startYear: start,
+          endYear: end,
+          maxRecords: params.maxRecords,
+        }),
+      });
+      const dgcpJson = await dgcpRes.json();
+      if (!dgcpRes.ok) {
+        throw new Error(dgcpJson.error || 'Error consultando Datos Abiertos DGCP.');
+      }
+
+      const rawProcs: ProcurementProcess[] = Array.isArray(dgcpJson.processes)
+        ? dgcpJson.processes
+        : [];
+      const resolvedName = dgcpJson.entityInfo?.name
+        ? `${dgcpJson.entityInfo.name}${dgcpJson.entityInfo.acronym ? ` (${dgcpJson.entityInfo.acronym})` : ''}`
+        : params.entityName;
+
+      setPipelineStepLabel(
+        `Paso 2/4: Auditando ${rawProcs.length} expedientes reales bajo ${auditDef.shortName}...`,
+      );
+      setPipelinePct(52);
+
+      const profile = COUNTRY_PROFILES['República Dominicana'];
+      const { audited, findings, summary } = reAuditBatch(
+        rawProcs,
+        profile.thresholds,
+        profile.clauses,
+        'República Dominicana',
+        resolvedName,
+        profile.saiBody,
+        params.auditType,
+      );
+
+      setPipelineStepLabel(
+        'Paso 3/4: Ejecutando investigación forense IA con Google Search Grounding...',
+      );
+      setPipelinePct(78);
+
+      const [{ synthesis, priorityActions }, forensicRes] = await Promise.all([
+        runGeminiSynthesisSafe({
+          country: 'República Dominicana',
+          saiBody: profile.saiBody,
+          entityName: resolvedName,
+          entityTaxId: params.entityTaxId,
+          auditTypeLabel: auditDef.name,
+          audited,
+          findings,
+          fallbackSummary: summary,
+        }),
+        runForensicSearchGroundingSafe({
+          country: 'República Dominicana',
+          saiBody: profile.saiBody,
+          entityName: resolvedName,
+          entityTaxId: params.entityTaxId,
+          auditType: params.auditType,
+          periodStart: start,
+          periodEnd: end,
+          audited,
+          findings,
+        }),
+      ]);
+
+      setPipelineStepLabel('Paso 4/4: Guardando evidencia y snapshot real en historial...');
+      setPipelinePct(95);
+
+      const nextState: PersistedAuditState = {
+        ...auditState,
+        country: 'República Dominicana',
+        saiBody: profile.saiBody,
+        entityName: resolvedName,
+        entityTaxId: params.entityTaxId,
+        unitCode: params.unitCode,
+        auditType: params.auditType,
+        periodStart: start,
+        periodEnd: end,
+        clauses: profile.clauses,
+        thresholds: profile.thresholds,
+        processes: audited,
+        findings,
+        aiSynthesis: synthesis,
+        priorityActions,
+        forensicInvestigation: forensicRes.report,
+      };
+
+      setAuditState(nextState);
+      if (audited.length > 0 || forensicRes.report) {
+        const snap = buildSnapshotObject(
+          `${resolvedName.slice(0, 28)} · ${auditDef.shortName} · ${start}–${end}`,
+          nextState,
+        );
+        setHistory((prev) => [snap, ...prev]);
+      }
+
+      const yearsNote =
+        Array.isArray(dgcpJson.yearsFound) && dgcpJson.yearsFound.length > 0
+          ? `Años reales DGCP hallados: ${dgcpJson.yearsFound.join(', ')}`
+          : 'Sin años previos en la muestra DGCP';
+      const statusMsg = `${rawProcs.length} expedientes reales DGCP (${dgcpJson.matchedContractsCount || 0} contratos, ${dgcpJson.enrichedSuppliersCount || 0} RNC enriquecidos). ${yearsNote}.`;
+      setInvestigationStatus(statusMsg);
+      setActiveTab('matrix');
+      notify(
+        forensicRes.error
+          ? `${statusMsg} Aviso IA: ${forensicRes.error}`
+          : `Investigación real completada: ${audited.length} expedientes y ${findings.length} hallazgos.`,
+        forensicRes.error ? 'warning' : 'success',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error en extracción DGCP';
+      setInvestigationStatus(msg);
+      notify(msg, 'error');
+    } finally {
+      setPipelinePct(100);
+      setTimeout(() => {
+        setIsRunningAI(false);
+        setPipelinePct(0);
+      }, 300);
+    }
+  };
+
+  const handleRunForensicAiOnly = async (params: {
+    entityName: string;
+    entityTaxId: string;
+    startYear: number;
+    endYear: number;
+    auditType: AuditTypeId;
+  }) => {
+    setIsRunningAI(true);
+    setPipelineStepLabel(`Investigando fuentes oficiales en web con Google Search (${params.entityName})...`);
     setPipelinePct(60);
+
+    const res = await runForensicSearchGroundingSafe({
+      country: auditState.country,
+      saiBody: auditState.saiBody,
+      entityName: params.entityName,
+      entityTaxId: params.entityTaxId,
+      auditType: params.auditType,
+      periodStart: params.startYear,
+      periodEnd: params.endYear,
+      audited: auditState.processes,
+      findings: auditState.findings,
+    });
+
+    if (res.report) {
+      setAuditState((prev) => ({
+        ...prev,
+        entityName: params.entityName,
+        entityTaxId: params.entityTaxId,
+        auditType: params.auditType,
+        periodStart: params.startYear,
+        periodEnd: params.endYear,
+        forensicInvestigation: res.report,
+      }));
+      setInvestigationStatus(
+        `Investigación IA completada con ${res.report.sources.length} fuente(s) verificada(s).`,
+      );
+      setActiveTab('matrix');
+      notify(
+        `Investigación forense IA completada (${res.report.sources.length} fuentes reales).`,
+        'success',
+      );
+    } else {
+      notify(res.error || 'No se pudo completar la investigación IA.', 'warning');
+    }
+
+    setPipelinePct(100);
+    setTimeout(() => {
+      setIsRunningAI(false);
+      setPipelinePct(0);
+    }, 300);
+  };
+
+  const handleExecuteAllAI = async () => {
+    if (auditState.processes.length === 0) {
+      await handleRunRealDgcpInvestigation({
+        unitCode: auditState.unitCode || 581,
+        entityName: auditState.entityName,
+        entityTaxId: auditState.entityTaxId,
+        startYear: auditState.periodStart,
+        endYear: auditState.periodEnd,
+        maxRecords: 120,
+        auditType: auditState.auditType,
+        autoArchivePrevious: false,
+      });
+      return;
+    }
+
+    const auditDef = AUDIT_TYPES[auditState.auditType] || AUDIT_TYPES.forense_integral;
+    setIsRunningAI(true);
+    setPipelineStepLabel(`Paso 1/3: Re-evaluando ${auditState.processes.length} expedientes reales (${auditDef.shortName})...`);
+    setPipelinePct(35);
+
+    const baseRaw: ProcurementProcess[] = auditState.processes.map(
+      ({ riskScore: _rs, riskLevel: _rl, weaknesses: _w, ...base }) => base,
+    );
 
     const { audited, findings, summary } = reAuditBatch(
       baseRaw,
@@ -469,20 +793,35 @@ export default function App() {
       auditState.country,
       auditState.entityName,
       auditState.saiBody,
+      auditState.auditType,
     );
 
-    setPipelineStepLabel('Paso 3/3: Consultando dictamen ejecutivo con Gemini AI...');
-    setPipelinePct(85);
+    setPipelineStepLabel('Paso 2/3: Consultando síntesis y Google Search Grounding con Gemini AI...');
+    setPipelinePct(75);
 
-    const { synthesis, priorityActions } = await runGeminiSynthesisSafe({
-      country: auditState.country,
-      saiBody: auditState.saiBody,
-      entityName: auditState.entityName,
-      entityTaxId: auditState.entityTaxId,
-      audited,
-      findings,
-      fallbackSummary: summary,
-    });
+    const [{ synthesis, priorityActions }, forensicRes] = await Promise.all([
+      runGeminiSynthesisSafe({
+        country: auditState.country,
+        saiBody: auditState.saiBody,
+        entityName: auditState.entityName,
+        entityTaxId: auditState.entityTaxId,
+        auditTypeLabel: auditDef.name,
+        audited,
+        findings,
+        fallbackSummary: summary,
+      }),
+      runForensicSearchGroundingSafe({
+        country: auditState.country,
+        saiBody: auditState.saiBody,
+        entityName: auditState.entityName,
+        entityTaxId: auditState.entityTaxId,
+        auditType: auditState.auditType,
+        periodStart: auditState.periodStart,
+        periodEnd: auditState.periodEnd,
+        audited,
+        findings,
+      }),
+    ]);
 
     setAuditState((prev) => ({
       ...prev,
@@ -490,6 +829,7 @@ export default function App() {
       findings,
       aiSynthesis: synthesis,
       priorityActions,
+      forensicInvestigation: forensicRes.report || prev.forensicInvestigation,
     }));
 
     setPipelinePct(100);
@@ -502,118 +842,7 @@ export default function App() {
     }, 350);
 
     notify(
-      `Auditoría completada: ${audited.length} expediente(s) y ${findings.length} hallazgo(s) formales.`,
-      'success',
-    );
-  };
-
-  const handleCreateFullMultiYearAudit = async (params: {
-    country: string;
-    entityInput: string;
-    entityRncInput: string;
-    startYear: number;
-    endYear: number;
-    processesPerYear: number;
-    autoArchivePrevious: boolean;
-  }) => {
-    const start = Math.min(params.startYear, params.endYear);
-    const end = Math.min(Math.max(params.startYear, params.endYear), start + 19);
-    const spanYears = end - start + 1;
-
-    setIsRunningAI(true);
-    setPipelineStepLabel('Paso 1/4: Archivando sesión previa y resolviendo entidad / RNC...');
-    setPipelinePct(20);
-
-    if (params.autoArchivePrevious && auditState.processes.length > 0) {
-      const archiveName = `${auditState.entityName.slice(0, 28)} (${auditState.periodStart}–${auditState.periodEnd}) [Auto]`;
-      const prevSnap = buildSnapshotObject(archiveName, auditState);
-      setHistory((prev) => [prevSnap, ...prev]);
-    }
-
-    const { entityName, entityTaxId } = resolveEntityFromInput(
-      params.entityInput,
-      params.entityRncInput,
-    );
-
-    const profile = COUNTRY_PROFILES[params.country];
-    const targetSai = profile?.saiBody || `Entidad Fiscalizadora Superior de ${params.country}`;
-    const targetThresholds = profile?.thresholds || auditState.thresholds;
-    const targetClauses = profile?.clauses || auditState.clauses;
-
-    setPipelineStepLabel(
-      `Paso 2/4: Generando expedientes históricos (${start}–${end}, ${spanYears} años)...`,
-    );
-    setPipelinePct(45);
-
-    const rawDataset = generateMultiYearAuditDataset({
-      entityName,
-      entityTaxId,
-      startYear: start,
-      endYear: end,
-      processesPerYear: params.processesPerYear,
-      thresholds: targetThresholds,
-    });
-
-    setPipelineStepLabel('Paso 3/4: Auditando cumplimiento legal, fraccionamiento y red flags...');
-    setPipelinePct(72);
-
-    const { audited, findings, summary } = reAuditBatch(
-      rawDataset,
-      targetThresholds,
-      targetClauses,
-      params.country,
-      entityName,
-      targetSai,
-    );
-
-    const periodSummary = `Auditoría multianual ${start}–${end} (${spanYears} año${spanYears > 1 ? 's' : ''}) para ${entityName} (ID/RNC ${entityTaxId}) en ${params.country}: ${summary}`;
-
-    setPipelineStepLabel('Paso 4/4: Generando dictamen final y guardando snapshot en historial...');
-    setPipelinePct(90);
-
-    const { synthesis, priorityActions } = await runGeminiSynthesisSafe({
-      country: params.country,
-      saiBody: targetSai,
-      entityName,
-      entityTaxId,
-      audited,
-      findings,
-      fallbackSummary: periodSummary,
-    });
-
-    const nextState: PersistedAuditState = {
-      ...auditState,
-      country: params.country,
-      saiBody: targetSai,
-      entityName,
-      entityTaxId,
-      periodStart: start,
-      periodEnd: end,
-      clauses: targetClauses,
-      thresholds: targetThresholds,
-      processes: audited,
-      findings,
-      aiSynthesis: synthesis,
-      priorityActions,
-    };
-
-    const newSnapshot = buildSnapshotObject(
-      `${entityName.slice(0, 32)} · ${start}–${end} (${spanYears}a)`,
-      nextState,
-    );
-
-    setAuditState(nextState);
-    setHistory((prev) => [newSnapshot, ...prev]);
-
-    setPipelinePct(100);
-    setActiveTab('matrix');
-    setTimeout(() => {
-      setIsRunningAI(false);
-      setPipelinePct(0);
-    }, 350);
-
-    notify(
-      `Auditoría completa ${start}–${end} creada: ${audited.length} expedientes, ${findings.length} hallazgos y snapshot guardado.`,
+      `Auditoría completada: ${audited.length} expediente(s) reales y ${findings.length} hallazgo(s).`,
       'success',
     );
   };
@@ -646,6 +875,8 @@ export default function App() {
       saiBody: target.saiBody,
       entityName: target.entityName,
       entityTaxId: target.entityTaxId,
+      unitCode: target.unitCode ?? prev.unitCode,
+      auditType: target.auditType || prev.auditType,
       periodStart: target.periodStart,
       periodEnd: target.periodEnd,
       clauses: target.clauses?.length ? target.clauses : prev.clauses,
@@ -654,6 +885,7 @@ export default function App() {
       findings: target.findings || [],
       aiSynthesis: target.aiSynthesis || '',
       priorityActions: target.priorityActions || [],
+      forensicInvestigation: target.forensicInvestigation || null,
     }));
     setActiveTab('matrix');
     notify(`Sesión "${target.name}" recuperada.`, 'success');
@@ -686,6 +918,8 @@ export default function App() {
           saiBody: parsed.saiBody || auditState.saiBody,
           entityName: parsed.entityName || 'Entidad Importada',
           entityTaxId: parsed.entityTaxId || 'N/A',
+          unitCode: parsed.unitCode ?? auditState.unitCode,
+          auditType: parsed.auditType || auditState.auditType,
           periodStart: parsed.periodStart || CURRENT_YEAR,
           periodEnd: parsed.periodEnd || CURRENT_YEAR,
           clauses: parsed.clauses?.length ? parsed.clauses : auditState.clauses,
@@ -694,6 +928,7 @@ export default function App() {
           findings: Array.isArray(parsed.findings) ? parsed.findings : [],
           aiSynthesis: parsed.aiSynthesis || '',
           priorityActions: Array.isArray(parsed.priorityActions) ? parsed.priorityActions : [],
+          forensicInvestigation: parsed.forensicInvestigation || null,
         };
         const snap = buildSnapshotObject(
           parsed.name || `Importado · ${importedState.entityName.slice(0, 28)}`,
@@ -721,16 +956,22 @@ export default function App() {
       return;
     }
     try {
+      const auditDef = AUDIT_TYPES[auditState.auditType] || AUDIT_TYPES.forense_integral;
       const fileName = await downloadAuditDossierZip({
         snapshotName: snap?.name,
         country: source.country,
         saiBody: source.saiBody,
         entityName: source.entityName,
         entityTaxId: source.entityTaxId,
+        auditTypeLabel:
+          snap?.auditType && AUDIT_TYPES[snap.auditType]
+            ? AUDIT_TYPES[snap.auditType].name
+            : auditDef.name,
         periodStart: source.periodStart,
         periodEnd: source.periodEnd,
         aiSynthesis: source.aiSynthesis,
         priorityActions: source.priorityActions,
+        forensicInvestigation: snap?.forensicInvestigation ?? auditState.forensicInvestigation,
         processes: source.processes,
         findings: source.findings,
         fullStateForRestore: {
@@ -738,6 +979,7 @@ export default function App() {
           saiBody: source.saiBody,
           entityName: source.entityName,
           entityTaxId: source.entityTaxId,
+          auditType: snap?.auditType ?? auditState.auditType,
           periodStart: source.periodStart,
           periodEnd: source.periodEnd,
           clauses: source.clauses,
@@ -746,6 +988,7 @@ export default function App() {
           findings: source.findings,
           aiSynthesis: source.aiSynthesis,
           priorityActions: source.priorityActions,
+          forensicInvestigation: snap?.forensicInvestigation ?? auditState.forensicInvestigation,
         },
       });
       notify(`ZIP descargado: ${fileName}`, 'success');
@@ -774,6 +1017,7 @@ export default function App() {
         prev.country,
         prev.entityName,
         prev.saiBody,
+        prev.auditType,
       );
       return {
         ...prev,
@@ -978,6 +1222,14 @@ export default function App() {
             <FolderArchive className="w-4 h-4 text-slate-600 shrink-0" />
             <span>Descargar Expediente (.ZIP)</span>
           </button>
+          <a
+            href="/api/export/system-zip"
+            download="basa43-sistema-full-produccion.zip"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors whitespace-nowrap"
+          >
+            <Cloud className="w-4 h-4 text-sky-700 shrink-0" />
+            <span>Descargar Sistema Full (.ZIP)</span>
+          </a>
           <button
             type="button"
             onClick={() => {
@@ -1068,6 +1320,15 @@ export default function App() {
                 <FolderArchive className="w-4 h-4" />
                 <span>Descargar Expediente (.ZIP)</span>
               </button>
+              <a
+                href="/api/export/system-zip"
+                download="basa43-sistema-full-produccion.zip"
+                onClick={() => setMobileNavOpen(false)}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-sky-800 hover:bg-sky-50"
+              >
+                <Cloud className="w-4 h-4" />
+                <span>Descargar Sistema Full (.ZIP)</span>
+              </a>
               <button
                 type="button"
                 onClick={() => {
@@ -1115,6 +1376,15 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/api/export/system-zip"
+              download="basa43-sistema-full-produccion.zip"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 transition-colors whitespace-nowrap shrink-0"
+            >
+              <FolderArchive className="w-4 h-4 text-sky-700" />
+              <span className="hidden sm:inline">Descargar ZIP Full</span>
+              <span className="sm:hidden">ZIP Full</span>
+            </a>
             <button
               type="button"
               onClick={() => void handleExecuteAllAI()}
@@ -1189,11 +1459,15 @@ export default function App() {
               saiBody={auditState.saiBody}
               entityName={auditState.entityName}
               entityTaxId={auditState.entityTaxId}
+              unitCode={auditState.unitCode}
+              auditType={auditState.auditType}
               periodStart={auditState.periodStart}
               periodEnd={auditState.periodEnd}
               clauses={auditState.clauses}
               lawLookupStatus={lawLookupStatus}
               isLookingUpLaws={isLookingUpLaws}
+              isInvestigating={isRunningAI}
+              investigationStatus={investigationStatus}
               guideVisible={auditState.guideVisible}
               wizardStep={auditState.wizardStep}
               onToggleGuide={() =>
@@ -1203,10 +1477,11 @@ export default function App() {
                 setAuditState((prev) => ({ ...prev, wizardStep: step }))
               }
               onSelectCountry={handleSelectCountry}
+              onSelectAuditType={handleSelectAuditType}
               onUpdateScope={handleUpdateScope}
               onLookupCountryLawsAI={(c) => void handleLookupCountryLawsAI(c)}
-              onCreateFullMultiYearAudit={(p) => void handleCreateFullMultiYearAudit(p)}
-              onLoadRealisticBatch={handleLoadRealisticBatch}
+              onRunRealDgcpInvestigation={(p) => void handleRunRealDgcpInvestigation(p)}
+              onRunForensicAiOnly={(p) => void handleRunForensicAiOnly(p)}
               onIngestProcesses={handleIngestProcesses}
               onExecuteAllAI={() => void handleExecuteAllAI()}
               onNavigateTab={setActiveTab}
@@ -1219,13 +1494,15 @@ export default function App() {
             <MatrixFindingsView
               processes={auditState.processes}
               findings={auditState.findings}
+              auditTypeLabel={(AUDIT_TYPES[auditState.auditType] || AUDIT_TYPES.forense_integral).name}
               aiSynthesis={auditState.aiSynthesis}
               priorityActions={auditState.priorityActions}
+              forensicInvestigation={auditState.forensicInvestigation}
               isSynthesizing={isRunningAI}
               onReRunAI={() => void handleExecuteAllAI()}
               onRefreshFindings={handleRefreshFindings}
               onRemoveProcess={handleRemoveProcess}
-              onLoadRealisticBatch={handleLoadRealisticBatch}
+              onGoToInvestigate={() => setActiveTab('workstation')}
             />
           )}
 
@@ -1235,10 +1512,12 @@ export default function App() {
               saiBody={auditState.saiBody}
               entityName={auditState.entityName}
               entityTaxId={auditState.entityTaxId}
+              auditTypeLabel={(AUDIT_TYPES[auditState.auditType] || AUDIT_TYPES.forense_integral).name}
               periodStart={auditState.periodStart}
               periodEnd={auditState.periodEnd}
               aiSynthesis={auditState.aiSynthesis}
               priorityActions={auditState.priorityActions}
+              forensicInvestigation={auditState.forensicInvestigation}
               processes={auditState.processes}
               findings={auditState.findings}
               onExportCSV={handleExportCSV}

@@ -6,6 +6,23 @@ export type ProcurementModality =
   | 'Comparación de Precios'
   | 'Licitación Pública';
 
+export type AuditTypeId =
+  | 'forense_integral'
+  | 'cumplimiento_normativo'
+  | 'financiera_presupuestaria'
+  | 'desempeno_eficiencia'
+  | 'ti_datos_ocds'
+  | 'control_interno_nobaci';
+
+export interface AuditTypeDefinition {
+  id: AuditTypeId;
+  name: string;
+  shortName: string;
+  normativeFramework: string;
+  description: string;
+  focusAreas: string[];
+}
+
 export type MainViewTab =
   | 'workstation'
   | 'matrix'
@@ -38,6 +55,12 @@ export interface CountryProfile {
   clauses: NormativeClause[];
 }
 
+export type ProcessDataOrigin =
+  | 'DGCP_LIVE'
+  | 'OCDS_LIVE'
+  | 'UPLOADED_FILE'
+  | 'MANUAL_ENTRY';
+
 export interface ProcurementProcess {
   codigo: string;
   modalidad: ProcurementModality;
@@ -55,6 +78,16 @@ export interface ProcurementProcess {
   pubDgcp: boolean;
   pubPortal: boolean;
   rubroOk: boolean;
+  sourceUrl?: string;
+  contractUrl?: string;
+  contractCode?: string;
+  supplierStatus?: string;
+  supplierCreatedAt?: string;
+  plannedPacc?: boolean;
+  noPaccJustification?: string;
+  exceptionType?: string;
+  processStatus?: string;
+  dataOrigin?: ProcessDataOrigin;
 }
 
 export interface AuditWeakness {
@@ -64,7 +97,9 @@ export interface AuditWeakness {
     | 'PUBLICITY'
     | 'LEADTIME'
     | 'FORENSIC_AI'
-    | 'BUDGET_TAX';
+    | 'BUDGET_TAX'
+    | 'PLANNING_PACC'
+    | 'SUPPLIER_FORENSIC';
   severity: RiskLevel;
   criterion: string;
   title: string;
@@ -93,6 +128,36 @@ export interface FormalFinding {
   cause: string;
   effect: string;
   recommendation: string;
+  sourceUrl?: string;
+  contractUrl?: string;
+}
+
+export interface GroundedSource {
+  title: string;
+  uri: string;
+}
+
+export interface ForensicInvestigationReport {
+  auditType: AuditTypeId;
+  auditTypeLabel: string;
+  entityName: string;
+  entityTaxId: string;
+  country: string;
+  periodStart: number;
+  periodEnd: number;
+  markdownAnalysis: string;
+  sources: GroundedSource[];
+  investigatedAt: string;
+  model: string;
+}
+
+export interface DgcpEntityOption {
+  unitCode: number;
+  name: string;
+  acronym: string;
+  type: string;
+  status: string;
+  chapterCode?: string;
 }
 
 export interface AuditSnapshot {
@@ -103,6 +168,8 @@ export interface AuditSnapshot {
   saiBody: string;
   entityName: string;
   entityTaxId: string;
+  unitCode?: number;
+  auditType?: AuditTypeId;
   periodStart: number;
   periodEnd: number;
   processesCount: number;
@@ -115,6 +182,7 @@ export interface AuditSnapshot {
   findings: FormalFinding[];
   aiSynthesis: string;
   priorityActions: string[];
+  forensicInvestigation?: ForensicInvestigationReport | null;
 }
 
 export interface YearlySummaryRow {

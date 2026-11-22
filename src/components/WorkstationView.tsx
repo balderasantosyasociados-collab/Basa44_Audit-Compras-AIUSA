@@ -1,24 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bot,
-  CalendarRange,
+  Building2,
   ClipboardPaste,
   Compass,
-  Database,
   FilePlus2,
   FileSpreadsheet,
   Globe2,
   Scale,
+  Search,
+  ShieldAlert,
   Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react';
 import type {
+  AuditTypeId,
   CountryProfile,
+  DgcpEntityOption,
   NormativeClause,
   ProcurementModality,
   ProcurementProcess,
 } from '../types/audit';
+import { AUDIT_TYPES, AUDIT_TYPE_LIST } from '../data/auditTypes';
 import { COUNTRY_PROFILES, WIZARD_STEPS } from '../data/countryProfiles';
 
 interface WorkstationViewProps {
@@ -26,28 +30,45 @@ interface WorkstationViewProps {
   saiBody: string;
   entityName: string;
   entityTaxId: string;
+  unitCode?: number;
+  auditType: AuditTypeId;
   periodStart: number;
   periodEnd: number;
   clauses: NormativeClause[];
   lawLookupStatus: string;
   isLookingUpLaws: boolean;
+  isInvestigating: boolean;
+  investigationStatus: string;
   guideVisible: boolean;
   wizardStep: number;
   onToggleGuide: () => void;
   onSetWizardStep: (step: number) => void;
   onSelectCountry: (country: string) => void;
-  onUpdateScope: (entityName: string, entityTaxId: string, country: string) => void;
+  onSelectAuditType: (auditType: AuditTypeId) => void;
+  onUpdateScope: (
+    entityName: string,
+    entityTaxId: string,
+    country: string,
+    unitCode?: number,
+  ) => void;
   onLookupCountryLawsAI: (country: string) => void;
-  onCreateFullMultiYearAudit: (params: {
-    country: string;
-    entityInput: string;
-    entityRncInput: string;
+  onRunRealDgcpInvestigation: (params: {
+    unitCode: number;
+    entityName: string;
+    entityTaxId: string;
     startYear: number;
     endYear: number;
-    processesPerYear: number;
+    maxRecords: number;
+    auditType: AuditTypeId;
     autoArchivePrevious: boolean;
   }) => void;
-  onLoadRealisticBatch: () => void;
+  onRunForensicAiOnly: (params: {
+    entityName: string;
+    entityTaxId: string;
+    startYear: number;
+    endYear: number;
+    auditType: AuditTypeId;
+  }) => void;
   onIngestProcesses: (items: ProcurementProcess[], sourceLabel: string) => void;
   onExecuteAllAI: () => void;
   onNavigateTab: (tab: 'workstation' | 'matrix' | 'report' | 'history' | 'infrastructure') => void;
@@ -81,20 +102,25 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
   saiBody,
   entityName,
   entityTaxId,
+  unitCode,
+  auditType,
   periodStart,
   periodEnd,
   clauses,
   lawLookupStatus,
   isLookingUpLaws,
+  isInvestigating,
+  investigationStatus,
   guideVisible,
   wizardStep,
   onToggleGuide,
   onSetWizardStep,
   onSelectCountry,
+  onSelectAuditType,
   onUpdateScope,
   onLookupCountryLawsAI,
-  onCreateFullMultiYearAudit,
-  onLoadRealisticBatch,
+  onRunRealDgcpInvestigation,
+  onRunForensicAiOnly,
   onIngestProcesses,
   onExecuteAllAI,
   onNavigateTab,
@@ -107,31 +133,39 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
   const [localEntity, setLocalEntity] = useState<string>(entityName);
   const [localTaxId, setLocalTaxId] = useState<string>(entityTaxId);
 
-  // Multi-year generator state (1 to 20 years)
-  const [genEntityInput, setGenEntityInput] = useState<string>(entityName);
-  const [genRncInput, setGenRncInput] = useState<string>(entityTaxId);
+  // Official DGCP Entity Directory (starts with INFOTEP UC 581)
+  const [dgcpQuery, setDgcpQuery] = useState<string>('');
+  const [dgcpEntities, setDgcpEntities] = useState<DgcpEntityOption[]>([]);
+  const [dgcpTotalCount, setDgcpTotalCount] = useState<number>(0);
+  const [dgcpLoading, setDgcpLoading] = useState<boolean>(false);
+  const [selectedUnitCode, setSelectedUnitCode] = useState<number>(unitCode || 581);
+
   const [genStartYear, setGenStartYear] = useState<number>(periodStart);
   const [genEndYear, setGenEndYear] = useState<number>(periodEnd);
-  const [genPerYear, setGenPerYear] = useState<number>(4);
+  const [maxRecords, setMaxRecords] = useState<number>(120);
   const [autoArchivePrev, setAutoArchivePrev] = useState<boolean>(true);
 
   const [pasteText, setPasteText] = useState<string>('');
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [manual, setManual] = useState(INITIAL_MANUAL_FORM);
 
-  React.useEffect(() => {
+  useEffect(() => {
     setLocalEntity(entityName);
     setLocalTaxId(entityTaxId);
-    setGenEntityInput(entityName);
-    setGenRncInput(entityTaxId);
   }, [entityName, entityTaxId]);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    if (typeof unitCode === 'number' && unitCode > 0) {
+      setSelectedUnitCode(unitCode);
+    }
+  }, [unitCode]);
+
+  useEffect(() => {
     setGenStartYear(periodStart);
     setGenEndYear(periodEnd);
   }, [periodStart, periodEnd]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (COUNTRY_PROFILES[country]) {
       setSelectVal(country);
     } else {
@@ -140,9 +174,40 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
     }
   }, [country]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setDgcpLoading(true);
+      try {
+        const res = await fetch(
+          `/api/dgcp/entities?q=${encodeURIComponent(dgcpQuery.trim())}`,
+        );
+        if (!res.ok) return;
+        const json = (await res.json()) as {
+          entities?: DgcpEntityOption[];
+          totalCount?: number;
+        };
+        if (!cancelled) {
+          setDgcpEntities(Array.isArray(json.entities) ? json.entities : []);
+          if (typeof json.totalCount === 'number') setDgcpTotalCount(json.totalCount);
+        }
+      } catch {
+        // Ignore transient entity directory errors
+      } finally {
+        if (!cancelled) setDgcpLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [dgcpQuery]);
+
   const effectiveCountry =
     selectVal === 'CUSTOM' ? customCountry.trim() || 'País Seleccionado' : selectVal;
   const activeStep = WIZARD_STEPS[wizardStep - 1] || WIZARD_STEPS[0];
+  const activeAuditDef = AUDIT_TYPES[auditType] || AUDIT_TYPES.forense_integral;
 
   const spanYears = Math.max(1, genEndYear - genStartYear + 1);
   const isPeriodValid = genEndYear >= genStartYear && spanYears <= 20;
@@ -152,13 +217,40 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
     setGenStartYear(CURRENT_YEAR - years + 1);
   };
 
+  const handleSelectDgcpEntity = (ent: DgcpEntityOption) => {
+    setSelectedUnitCode(ent.unitCode);
+    const displayName = ent.acronym ? `${ent.name} (${ent.acronym})` : ent.name;
+    const taxOrCode = ent.unitCode === 581 ? '401005803' : `UC-${ent.unitCode}`;
+    setLocalEntity(displayName);
+    setLocalTaxId(taxOrCode);
+    onUpdateScope(displayName, taxOrCode, 'República Dominicana', ent.unitCode);
+  };
+
+  const handleQuickSelectInfotep = () => {
+    const infName = 'Instituto Nacional de formación Técnico Profesional (INFOTEP)';
+    setSelectedUnitCode(581);
+    setLocalEntity(infName);
+    setLocalTaxId('401005803');
+    onUpdateScope(infName, '401005803', 'República Dominicana', 581);
+    onRunRealDgcpInvestigation({
+      unitCode: 581,
+      entityName: infName,
+      entityTaxId: '401005803',
+      startYear: genStartYear,
+      endYear: genEndYear,
+      maxRecords,
+      auditType,
+      autoArchivePrevious: autoArchivePrev,
+    });
+  };
+
   const handleWizardAction = () => {
     switch (wizardStep) {
       case 1:
-        onLookupCountryLawsAI(effectiveCountry);
+        handleQuickSelectInfotep();
         break;
       case 2:
-        onLoadRealisticBatch();
+        onLookupCountryLawsAI(effectiveCountry);
         break;
       case 3:
         onExecuteAllAI();
@@ -192,6 +284,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
     pubDgcp: manual.pubDgcp,
     pubPortal: manual.pubPortal,
     rubroOk: manual.rubroOk,
+    dataOrigin: 'MANUAL_ENTRY',
   });
 
   const handleManualSubmit = (e: React.FormEvent, runAiAfter: boolean) => {
@@ -222,162 +315,277 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Create Complete Audit from Scratch (1 to 20 Years by Entity Name or RNC) */}
-      <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+      {/* Live Official Investigation Console (INFOTEP First + 770+ Public Entities + Zero Demo Data) */}
+      <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="flex items-start gap-3">
-            <CalendarRange className="w-5 h-5 text-sky-700 mt-0.5 shrink-0" />
+            <ShieldAlert className="w-5 h-5 text-sky-700 mt-0.5 shrink-0" />
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Crear Auditoría Completa desde Cero (Periodo de 1 hasta 20 Años)
+                Investigación Forense Oficial en Vivo (Datos Reales DGCP + Búsqueda IA)
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Indique el nombre o RNC/NIT de la entidad y el rango de años. El sistema genera, audita, redacta hallazgos y guarda snapshot automático.
+                Cero datos inventados ni lotes demo. Inicie con <strong>INFOTEP</strong> (UC 581) o busque cualquiera de las {dgcpTotalCount || '770+'} instituciones públicas oficiales para extraer expedientes, contratos y RNC reales.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg self-start lg:self-auto">
-            {[1, 5, 10, 15, 20].map((yr) => (
+          <button
+            type="button"
+            onClick={handleQuickSelectInfotep}
+            disabled={isInvestigating}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+          >
+            <Building2 className="w-4 h-4 text-sky-400" />
+            <span>
+              {isInvestigating ? 'Investigando...' : 'Investigar INFOTEP Ahora (Real)'}
+            </span>
+          </button>
+        </div>
+
+        {/* Step A: Official DGCP Entity Directory Selector */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-xs">
+          <div className="lg:col-span-5 space-y-2">
+            <label htmlFor="dgcp-entity-search" className="block font-semibold text-slate-800">
+              1. Buscar Entidad / Empresa Pública Oficial ({dgcpTotalCount || '...'} registradas)
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="dgcp-entity-search"
+                type="text"
+                value={dgcpQuery}
+                onChange={(e) => setDgcpQuery(e.target.value)}
+                placeholder="Buscar INFOTEP, MINERD, SNS, Ayuntamiento, EDE..."
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="border border-slate-200 rounded-lg max-h-44 overflow-y-auto divide-y divide-slate-200 bg-slate-50/50">
+              {dgcpLoading && dgcpEntities.length === 0 ? (
+                <div className="p-3 text-slate-500">Cargando directorio oficial DGCP...</div>
+              ) : dgcpEntities.length === 0 ? (
+                <div className="p-3 text-slate-500">Sin coincidencias en catálogo DGCP.</div>
+              ) : (
+                dgcpEntities.slice(0, 30).map((ent) => {
+                  const selected = ent.unitCode === selectedUnitCode;
+                  return (
+                    <button
+                      key={ent.unitCode}
+                      type="button"
+                      onClick={() => handleSelectDgcpEntity(ent)}
+                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                        selected
+                          ? 'bg-sky-50 text-sky-900 font-bold'
+                          : 'bg-white hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <span className="truncate">
+                        {ent.acronym ? `${ent.acronym} · ` : ''}
+                        {ent.name}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                        UC-{ent.unitCode}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Step B: Selected Entity Scope + Period + Execution */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-8">
+                <label className="block font-semibold text-slate-800 mb-1">
+                  Entidad Seleccionada para Auditoría Real
+                </label>
+                <input
+                  type="text"
+                  value={localEntity}
+                  onChange={(e) => setLocalEntity(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block font-semibold text-slate-800 mb-1">
+                  RNC / Código UC
+                </label>
+                <input
+                  type="text"
+                  value={localTaxId}
+                  onChange={(e) => setLocalTaxId(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-slate-800">
+                Período Histórico de Análisis (1 a 20 años)
+              </span>
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                {[1, 3, 5, 10, 15, 20].map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => applyYearPreset(yr)}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      spanYears === yr && genEndYear === CURRENT_YEAR
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {yr} {yr === 1 ? 'año' : 'años'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">Año Inicio</label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={CURRENT_YEAR}
+                  value={genStartYear}
+                  onChange={(e) => setGenStartYear(Number(e.target.value) || CURRENT_YEAR)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums font-semibold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">Año Fin</label>
+                <input
+                  type="number"
+                  min={2000}
+                  max={CURRENT_YEAR + 1}
+                  value={genEndYear}
+                  onChange={(e) => setGenEndYear(Number(e.target.value) || CURRENT_YEAR)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums font-semibold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-800 mb-1">Muestra Real Máx.</label>
+                <select
+                  value={maxRecords}
+                  onChange={(e) => setMaxRecords(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-semibold text-slate-900"
+                >
+                  <option value={60}>60 expedientes</option>
+                  <option value={120}>120 expedientes</option>
+                  <option value={250}>250 expedientes</option>
+                  <option value={400}>400 expedientes</option>
+                </select>
+              </div>
+              <div className="flex items-end">
+                <label className="flex items-center gap-2 font-medium text-slate-700 cursor-pointer pb-2">
+                  <input
+                    type="checkbox"
+                    checked={autoArchivePrev}
+                    onChange={(e) => setAutoArchivePrev(e.target.checked)}
+                    className="w-4 h-4 rounded text-sky-700"
+                  />
+                  <span>Archivar previa</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
-                key={yr}
                 type="button"
-                onClick={() => applyYearPreset(yr)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                  spanYears === yr && genEndYear === CURRENT_YEAR
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                disabled={isInvestigating || !isPeriodValid}
+                onClick={() =>
+                  onRunForensicAiOnly({
+                    entityName: localEntity,
+                    entityTaxId: localTaxId,
+                    startYear: genStartYear,
+                    endYear: genEndYear,
+                    auditType,
+                  })
+                }
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-900 border border-slate-300 transition-colors whitespace-nowrap"
               >
-                {yr} {yr === 1 ? 'año' : 'años'}
+                <Globe2 className="w-4 h-4 text-sky-700" />
+                <span>Investigación Web IA (Google Search)</span>
               </button>
-            ))}
+
+              <button
+                type="button"
+                disabled={isInvestigating || !isPeriodValid}
+                onClick={() =>
+                  onRunRealDgcpInvestigation({
+                    unitCode: selectedUnitCode,
+                    entityName: localEntity,
+                    entityTaxId: localTaxId,
+                    startYear: genStartYear,
+                    endYear: genEndYear,
+                    maxRecords,
+                    auditType,
+                    autoArchivePrevious: autoArchivePrev,
+                  })
+                }
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>
+                  {isInvestigating
+                    ? 'Extrayendo e Investigando...'
+                    : `Extraer DGCP Real + Investigar (${activeAuditDef.shortName})`}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!isPeriodValid) return;
-            onCreateFullMultiYearAudit({
-              country: effectiveCountry,
-              entityInput: genEntityInput,
-              entityRncInput: genRncInput,
-              startYear: genStartYear,
-              endYear: genEndYear,
-              processesPerYear: genPerYear,
-              autoArchivePrevious: autoArchivePrev,
-            });
-          }}
-          className="space-y-4 text-xs"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="md:col-span-5">
-              <label htmlFor="gen-entity-input" className="block font-semibold text-slate-800 mb-1">
-                Nombre o RNC de la Entidad Pública *
-              </label>
-              <input
-                id="gen-entity-input"
-                type="text"
-                required
-                value={genEntityInput}
-                onChange={(e) => setGenEntityInput(e.target.value)}
-                placeholder="Ej. INFOTEP, Ministerio de Salud o 401005803"
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
-              />
+        {/* Step C: Full Audit Type Selector */}
+        <div className="border-t border-slate-200 pt-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                2. Selección de Tipo de Auditoría Full (Motor Normativo + Investigación IA)
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Activo: <strong>{activeAuditDef.name}</strong> ({activeAuditDef.normativeFramework})
+              </p>
             </div>
-
-            <div className="md:col-span-3">
-              <label htmlFor="gen-rnc-input" className="block font-semibold text-slate-800 mb-1">
-                RNC / NIT / RUC (Opcional)
-              </label>
-              <input
-                id="gen-rnc-input"
-                type="text"
-                value={genRncInput}
-                onChange={(e) => setGenRncInput(e.target.value)}
-                placeholder="Ej. 401005803"
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="gen-start-year" className="block font-semibold text-slate-800 mb-1">
-                Año Inicio *
-              </label>
-              <input
-                id="gen-start-year"
-                type="number"
-                required
-                min={1990}
-                max={CURRENT_YEAR}
-                value={genStartYear}
-                onChange={(e) => setGenStartYear(Number(e.target.value) || CURRENT_YEAR)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label htmlFor="gen-end-year" className="block font-semibold text-slate-800 mb-1">
-                Año Fin *
-              </label>
-              <input
-                id="gen-end-year"
-                type="number"
-                required
-                min={1990}
-                max={CURRENT_YEAR + 1}
-                value={genEndYear}
-                onChange={(e) => setGenEndYear(Number(e.target.value) || CURRENT_YEAR)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
-              />
-            </div>
+            {investigationStatus && (
+              <span className="text-xs font-semibold text-sky-800">{investigationStatus}</span>
+            )}
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
-              <label className="flex items-center gap-2 font-medium">
-                <span>Expedientes por año:</span>
-                <select
-                  value={genPerYear}
-                  onChange={(e) => setGenPerYear(Number(e.target.value))}
-                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-semibold text-slate-900"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {AUDIT_TYPE_LIST.map((def) => {
+              const selected = def.id === auditType;
+              return (
+                <button
+                  key={def.id}
+                  type="button"
+                  onClick={() => onSelectAuditType(def.id)}
+                  className={`p-3.5 rounded-lg border text-left transition-colors space-y-1.5 ${
+                    selected
+                      ? 'border-sky-700 bg-sky-50/70'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
                 >
-                  <option value={2}>2 / año</option>
-                  <option value={3}>3 / año</option>
-                  <option value={4}>4 / año</option>
-                  <option value={5}>5 / año</option>
-                  <option value={6}>6 / año</option>
-                </select>
-              </label>
-
-              <label className="flex items-center gap-2 font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={autoArchivePrev}
-                  onChange={(e) => setAutoArchivePrev(e.target.checked)}
-                  className="w-4 h-4 rounded text-sky-700"
-                />
-                <span>Guardar sesión previa en historial</span>
-              </label>
-
-              <span className={`font-mono tabular-nums font-semibold ${isPeriodValid ? 'text-slate-700' : 'text-red-700'}`}>
-                {isPeriodValid
-                  ? `Alcance: ${spanYears} año(s) · ${spanYears * genPerYear} expedientes`
-                  : 'El periodo debe ser entre 1 y 20 años'}
-              </span>
-            </div>
-
-            <button
-              type="submit"
-              disabled={!isPeriodValid}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Crear y Ejecutar Auditoría Full ({spanYears} {spanYears === 1 ? 'Año' : 'Años'})</span>
-            </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-xs font-bold ${selected ? 'text-sky-900' : 'text-slate-900'}`}>
+                      {def.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                      {selected ? 'ACTIVA' : 'Elegir'}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[11px] font-semibold text-sky-800">
+                    {def.normativeFramework}
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed">{def.description}</p>
+                </button>
+              );
+            })}
           </div>
-        </form>
+        </div>
       </section>
 
       {/* Guided Step-by-Step Wizard */}
@@ -388,10 +596,10 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
               <Compass className="w-5 h-5 text-sky-700 mt-0.5 shrink-0" />
               <div>
                 <h2 className="text-sm font-bold text-slate-900">
-                  Guía Paso a Paso desde Cero — Flujo Guiado de Auditoría Pública
+                  Flujo de Auditoría Gubernamental Real — Sin Datos Simulados
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Avance por cada etapa o ejecute el ciclo completo de auditoría forense en un solo clic.
+                  Recorra cada fase desde la entidad oficial hasta el expediente final firmado y descargable en ZIP.
                 </p>
               </div>
             </div>
@@ -520,15 +728,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
               <Bot className="w-4 h-4" />
               <span>{isLookingUpLaws ? 'Consultando IA...' : 'Consultar Leyes con IA'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onLoadRealisticBatch}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Database className="w-4 h-4 text-slate-700" />
-              <span>Cargar Lote de Prueba</span>
-            </button>
           </div>
         </div>
 
@@ -561,7 +760,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
           <div className="md:col-span-2 flex items-end">
             <button
               type="button"
-              onClick={() => onUpdateScope(localEntity, localTaxId, effectiveCountry)}
+              onClick={() => onUpdateScope(localEntity, localTaxId, effectiveCountry, selectedUnitCode)}
               className="w-full py-2 px-4 rounded-lg font-semibold bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 transition-colors whitespace-nowrap"
             >
               Aplicar Alcance
@@ -590,16 +789,16 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
         </div>
       </section>
 
-      {/* Ingestion Grid: File Upload + Bulk Paste + Manual Registration */}
+      {/* Ingestion Grid: Real Official Files + Bulk Paste + Manual Entry */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
               <FileSpreadsheet className="w-5 h-5 text-sky-700 shrink-0" />
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Carga de Archivos (.CSV, .JSON, .TSV, .TXT)</h3>
+                <h3 className="text-sm font-bold text-slate-900">Importar Exportaciones Oficiales (.CSV, .JSON OCDS, .TSV)</h3>
                 <p className="text-xs text-slate-600">
-                  Normalización de procesos, montos, RNC, fechas y comprobantes
+                  Cargue datasets descargados de Datos Abiertos, Portal Transaccional, SECOP o ChileCompra
                 </p>
               </div>
             </div>
@@ -620,7 +819,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
             >
               <UploadCloud className="w-7 h-7 text-sky-700 mx-auto mb-2" />
               <span className="block text-xs font-bold text-slate-900">
-                Arrastre archivos aquí o pulse para seleccionar
+                Arrastre archivos reales aquí o pulse para seleccionar
               </span>
               <span className="block text-xs text-slate-600 mt-1">
                 Soporta CSV, JSON (OCDS / arrays), TSV y TXT
@@ -642,7 +841,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Pegado Rápido desde Portal o Excel</h3>
                 <p className="text-xs text-slate-600">
-                  Filas separadas por tabulador, coma, punto y coma o barra vertical
+                  Filas reales separadas por tabulador, coma, punto y coma o barra vertical
                 </p>
               </div>
             </div>
@@ -651,7 +850,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
               rows={4}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
-              placeholder="COD-2026-01 | Licitación Pública | Adquisición Equipos | Regional Norte | 5000000 | 4980000 | 2026-08-01 | 2026-08-10 | 2 | E4500000001 | CCPC-01 | SI | SI | 1-01-55555-5 | Proveedor SRL | SI"
+              placeholder="Pegue aquí filas exportadas del Portal Transaccional o Excel..."
               className="w-full p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs font-mono text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
             />
 
@@ -672,9 +871,9 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
           <div className="flex items-center gap-3 pb-3 border-b border-slate-200 mb-4">
             <FilePlus2 className="w-5 h-5 text-sky-700 shrink-0" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Registro Manual de Expediente</h3>
+              <h3 className="text-sm font-bold text-slate-900">Registro Manual de Expediente Real</h3>
               <p className="text-xs text-slate-600">
-                Agregue procesos individuales y ejecute la evaluación normativa y forense
+                Agregue un expediente físico o expediente específico para evaluarlo con el tipo de auditoría activo
               </p>
             </div>
           </div>
@@ -688,7 +887,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   required
                   value={manual.codigo}
                   onChange={(e) => setManual({ ...manual, codigo: e.target.value })}
-                  placeholder="INFOTEP-CCC-CP-2026-009"
+                  placeholder="INFOTEP-CCC-CP-..."
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -714,7 +913,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   required
                   value={manual.centro}
                   onChange={(e) => setManual({ ...manual, centro: e.target.value })}
-                  placeholder="Gerencia Regional Metropolitana"
+                  placeholder="Área Requirente"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -742,7 +941,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   step="0.01"
                   value={manual.presupuesto}
                   onChange={(e) => setManual({ ...manual, presupuesto: e.target.value })}
-                  placeholder="3200000"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -755,7 +953,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   step="0.01"
                   value={manual.monto}
                   onChange={(e) => setManual({ ...manual, monto: e.target.value })}
-                  placeholder="3200000"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -799,7 +996,7 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   type="text"
                   value={manual.ncf}
                   onChange={(e) => setManual({ ...manual, ncf: e.target.value })}
-                  placeholder="E450000000500 / B15..."
+                  placeholder="E45... / B15..."
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -813,7 +1010,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   required
                   value={manual.rnc}
                   onChange={(e) => setManual({ ...manual, rnc: e.target.value })}
-                  placeholder="1-30-44556-7"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -824,7 +1020,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   required
                   value={manual.proveedor}
                   onChange={(e) => setManual({ ...manual, proveedor: e.target.value })}
-                  placeholder="Razón Social"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>
@@ -834,7 +1029,6 @@ export const WorkstationView: React.FC<WorkstationViewProps> = ({
                   type="text"
                   value={manual.ccpc}
                   onChange={(e) => setManual({ ...manual, ccpc: e.target.value })}
-                  placeholder="CCPC-2026-088"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono text-slate-900 focus:bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                 />
               </div>

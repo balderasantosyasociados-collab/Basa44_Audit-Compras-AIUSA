@@ -1,5 +1,9 @@
 import JSZip from 'jszip';
-import type { AuditedProcess, FormalFinding } from '../types/audit';
+import type {
+  AuditedProcess,
+  ForensicInvestigationReport,
+  FormalFinding,
+} from '../types/audit';
 import { formatMoney } from './auditEngine';
 import { summarizeByYear } from './multiYearAuditGenerator';
 
@@ -21,10 +25,12 @@ export async function downloadAuditDossierZip(params: {
   saiBody: string;
   entityName: string;
   entityTaxId: string;
+  auditTypeLabel?: string;
   periodStart: number;
   periodEnd: number;
   aiSynthesis: string;
   priorityActions: string[];
+  forensicInvestigation?: ForensicInvestigationReport | null;
   processes: AuditedProcess[];
   findings: FormalFinding[];
   fullStateForRestore: Record<string, unknown>;
@@ -54,6 +60,8 @@ export async function downloadAuditDossierZip(params: {
     'CCPC',
     'Score_Riesgo',
     'Nivel_Riesgo',
+    'URL_Proceso_Oficial',
+    'URL_Contrato_Oficial',
     'Debilidades_Detectadas',
   ];
   const matrixRows = params.processes.map((p) =>
@@ -76,6 +84,8 @@ export async function downloadAuditDossierZip(params: {
       p.ccpc,
       p.riskScore,
       p.riskLevel,
+      p.sourceUrl || '',
+      p.contractUrl || '',
       p.weaknesses.map((w) => `[${w.severity}] ${w.title} (${w.criterion})`).join(' | '),
     ]
       .map(csvEscape)
@@ -176,7 +186,8 @@ export async function downloadAuditDossierZip(params: {
 <body>
   <div class="header">
     <div class="meta">Basa43 Auditoría Compras Entidades Públicas · Exportación Portable</div>
-    <h1>Informe Ejecutivo de Auditoría Forense (${params.periodStart}–${params.periodEnd})</h1>
+    <h1>Informe Ejecutivo de Auditoría (${params.periodStart}–${params.periodEnd})</h1>
+    <div class="meta"><strong>Tipo de Auditoría:</strong> ${escapeHtml(params.auditTypeLabel || 'Auditoría Forense Integral')}</div>
     <div class="meta"><strong>Entidad:</strong> ${escapeHtml(params.entityName)} · <strong>ID/RNC:</strong> ${escapeHtml(params.entityTaxId)}</div>
     <div class="meta"><strong>Jurisdicción:</strong> ${escapeHtml(params.country)} · <strong>SAI:</strong> ${escapeHtml(params.saiBody)} · <strong>Generado:</strong> ${generatedAt}</div>
   </div>
@@ -190,6 +201,20 @@ export async function downloadAuditDossierZip(params: {
         : ''
     }
   </div>
+
+  ${
+    params.forensicInvestigation
+      ? `<div class="box">
+    <h3>Investigación Forense IA con Fuentes Verificadas (${params.forensicInvestigation.sources.length})</h3>
+    <pre style="white-space:pre-wrap;font-family:inherit;">${escapeHtml(params.forensicInvestigation.markdownAnalysis)}</pre>
+    ${
+      params.forensicInvestigation.sources.length > 0
+        ? `<ul>${params.forensicInvestigation.sources.map((s) => `<li><a href="${escapeHtml(s.uri)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title)}</a></li>`).join('')}</ul>`
+        : ''
+    }
+  </div>`
+      : ''
+  }
 
   <h2>1. Resumen Multianual (${params.periodStart}–${params.periodEnd})</h2>
   <table>

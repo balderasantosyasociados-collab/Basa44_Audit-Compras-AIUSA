@@ -29,8 +29,81 @@ function createGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function formatGeminiError(err: unknown, fallbackMessage: string): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : fallbackMessage;
+  if (raw.includes('429') || raw.includes('RESOURCE_EXHAUSTED') || raw.toLowerCase().includes('quota')) {
+    return {
+      status: 429,
+      message:
+        'Cuota o límite de solicitudes de Gemini API excedido temporalmente. Los datos reales oficiales de DGCP se mantienen cargados; verifique el plan/cuota en Settings > Secrets o reintente más tarde.',
+    };
+  }
+  if (raw.includes('API_KEY_INVALID') || raw.includes('401') || raw.includes('403')) {
+    return {
+      status: 401,
+      message: 'GEMINI_API_KEY inválida o sin permisos. Verifique la clave en Settings > Secrets.',
+    };
+  }
+  return { status: 502, message: raw || fallbackMessage };
+}
+
+const DGCP_API_BASE = 'https://datosabiertos.dgcp.gob.do/api-dgcp/v1';
+
 const LawsRequestSchema = z.object({
   country: z.string().trim().min(2, 'País inválido').max(120, 'Nombre de país demasiado largo'),
+});
+
+const DgcpInvestigateSchema = z.object({
+  unitCode: z.number().int().min(1).max(999999),
+  startYear: z.number().int().min(2000).max(2030),
+  endYear: z.number().int().min(2000).max(2030),
+  maxRecords: z.number().int().min(10).max(400).optional(),
+});
+
+const ForensicInvestigateSchema = z.object({
+  country: z.string().trim().min(2).max(120),
+  saiBody: z.string().trim().min(2).max(240),
+  entityName: z.string().trim().min(2).max(240),
+  entityTaxId: z.string().trim().max(80),
+  auditType: z.enum([
+    'forense_integral',
+    'cumplimiento_normativo',
+    'financiera_presupuestaria',
+    'desempeno_eficiencia',
+    'ti_datos_ocds',
+    'control_interno_nobaci',
+  ]),
+  auditTypeLabel: z.string().trim().min(2).max(140),
+  periodStart: z.number().int().min(1990).max(2030),
+  periodEnd: z.number().int().min(1990).max(2030),
+  processesCount: z.number().int().min(0).max(5000),
+  totalAmount: z.number().min(0),
+  sampleProcesses: z
+    .array(
+      z.object({
+        codigo: z.string(),
+        modalidad: z.string(),
+        monto: z.number(),
+        presupuesto: z.number(),
+        proveedor: z.string(),
+        rnc: z.string(),
+        riskLevel: z.string(),
+        fechaPub: z.string(),
+        plannedPacc: z.boolean().optional(),
+        supplierStatus: z.string().optional(),
+      }),
+    )
+    .max(40),
+  realFindingsSummary: z
+    .array(
+      z.object({
+        codigo: z.string(),
+        severity: z.string(),
+        title: z.string(),
+        condition: z.string(),
+      }),
+    )
+    .max(60),
 });
 
 const AuditSynthesisSchema = z.object({
@@ -38,6 +111,7 @@ const AuditSynthesisSchema = z.object({
   saiBody: z.string().trim().min(2).max(240),
   entityName: z.string().trim().min(2).max(240),
   entityTaxId: z.string().trim().max(80),
+  auditTypeLabel: z.string().trim().max(140).optional(),
   processes: z
     .array(
       z.object({
@@ -63,6 +137,123 @@ const AuditSynthesisSchema = z.object({
     )
     .max(500),
 });
+
+interface DgcpEntityRecord {
+  unitCode: number;
+  name: string;
+  acronym: string;
+  type: string;
+  status: string;
+  chapterCode?: string;
+}
+
+interface DgcpSupplierInfo {
+  rnc: string;
+  razonSocial: string;
+  estado: string;
+  fechaCreacion?: string;
+  provee?: string;
+}
+
+let cachedEntities: { expiresAt: number; data: DgcpEntityRecord[] } | null = null;
+const supplierCache = new Map<string, { expiresAt: number; data: DgcpSupplierInfo }>();
+
+function isSafeHttpUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function mapDgcpModality(rawModality: unknown): 'Compra Directa' | 'Compra Menor' | 'Comparación de Precios' | 'Licitación Pública' {
+  const s = String(rawModality || '').toLowerCase();
+  if (s.includes('umbral') || s.includes('direct')) return 'Compra Directa';
+  if (s.includes('menor')) return 'Compra Menor';
+  if (s.includes('compar')) return 'Comparación de Precios';
+  if (s.includes('licit')) return 'Licitación Pública';
+  return 'Compra Menor';
+}
+
+async function fetchDgcpEntities(): Promise<DgcpEntityRecord[]> {
+  if (cachedEntities && cachedEntities.expiresAt > Date.now()) {
+    return cachedEntities.data;
+  }
+  const resp = await fetch(`${DGCP_API_BASE}/unidades_compra?limit=1500`, {
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!resp.ok) {
+    throw new Error(`DGCP unidades_compra respondió HTTP ${resp.status}`);
+  }
+  const json = (await resp.json()) as {
+    payload?: { content?: Array<Record<string, unknown>> };
+  };
+  const rawList = json?.payload?.content || [];
+  const mapped: DgcpEntityRecord[] = rawList
+    .map((u) => ({
+      unitCode: Number(u.codigo_unidad_compra),
+      name: String(u.unidad_compra || '').trim(),
+      acronym: String(u.acronimo || '').trim(),
+      type: String(u.tipo || 'Institución').trim(),
+      status: String(u.estado || '').trim(),
+      chapterCode: u.codigo_capitulo ? String(u.codigo_capitulo) : undefined,
+    }))
+    .filter((e) => Number.isFinite(e.unitCode) && e.unitCode > 0 && Boolean(e.name));
+
+  // Prioritize INFOTEP (581) and active institutions first
+  mapped.sort((a, b) => {
+    if (a.unitCode === 581) return -1;
+    if (b.unitCode === 581) return 1;
+    const aActive = a.status.toUpperCase() === 'ACTIVA' ? 0 : 1;
+    const bActive = b.status.toUpperCase() === 'ACTIVA' ? 0 : 1;
+    if (aActive !== bActive) return aActive - bActive;
+    return a.name.localeCompare(b.name, 'es');
+  });
+
+  cachedEntities = {
+    expiresAt: Date.now() + 30 * 60 * 1000,
+    data: mapped,
+  };
+  return mapped;
+}
+
+async function fetchDgcpSupplierByRpe(rpe: string): Promise<DgcpSupplierInfo | null> {
+  const cleanRpe = rpe.replace(/[^0-9]/g, '');
+  if (!cleanRpe) return null;
+
+  const cached = supplierCache.get(cleanRpe);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  try {
+    const resp = await fetch(`${DGCP_API_BASE}/proveedores?rpe=${encodeURIComponent(cleanRpe)}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      payload?: { content?: Array<Record<string, unknown>> };
+    };
+    const item = json?.payload?.content?.[0];
+    if (!item) return null;
+    const info: DgcpSupplierInfo = {
+      rnc: String(item.numero_documento || cleanRpe),
+      razonSocial: String(item.razon_social || ''),
+      estado: String(item.estado || 'Desconocido'),
+      fechaCreacion: item.fecha_creacion_empresa ? String(item.fecha_creacion_empresa).slice(0, 10) : undefined,
+      provee: item.provee ? String(item.provee) : undefined,
+    };
+    supplierCache.set(cleanRpe, {
+      expiresAt: Date.now() + 60 * 60 * 1000,
+      data: info,
+    });
+    return info;
+  } catch {
+    return null;
+  }
+}
 
 interface IacFileEntry {
   path: string;
@@ -233,6 +424,8 @@ async function startServer(): Promise<void> {
         'attachment; filename="basa43-sistema-full-produccion.zip"',
       );
       res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.status(200).send(buffer);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error generando ZIP del sistema';
@@ -338,8 +531,8 @@ Incluye:
         ...data,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error consultando Gemini API';
-      res.status(502).json({ error: msg });
+      const formatted = formatGeminiError(err, 'Error consultando Gemini API');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -402,8 +595,295 @@ Redacta:
         ...result,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error generando síntesis forense con Gemini';
+      const formatted = formatGeminiError(err, 'Error generando síntesis forense con Gemini');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Live Official DGCP Public Entities Catalog (INFOTEP + 770+ Dominican Public Institutions)
+  app.get('/api/dgcp/entities', async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+      const all = await fetchDgcpEntities();
+      const filtered = q
+        ? all.filter(
+            (e) =>
+              e.name.toLowerCase().includes(q) ||
+              e.acronym.toLowerCase().includes(q) ||
+              String(e.unitCode) === q ||
+              (e.chapterCode && e.chapterCode.includes(q)),
+          )
+        : all;
+
+      res.status(200).json({
+        source: 'datosabiertos.dgcp.gob.do',
+        totalCount: all.length,
+        entities: filtered.slice(0, 100),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error consultando catálogo oficial DGCP';
       res.status(502).json({ error: msg });
+    }
+  });
+
+  // Live Official DGCP Procurement + Contracts + Supplier Registry Extraction (Zero Demo / Zero Invented Data)
+  app.post('/api/dgcp/investigate', async (req, res) => {
+    const parsed = DgcpInvestigateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Parámetros de investigación DGCP inválidos.' });
+      return;
+    }
+
+    const { unitCode, startYear, endYear } = parsed.data;
+    const minYear = Math.min(startYear, endYear);
+    const maxYear = Math.max(startYear, endYear);
+    const maxRecords = parsed.data.maxRecords ?? 120;
+
+    try {
+      const entities = await fetchDgcpEntities();
+      const entityInfo = entities.find((e) => e.unitCode === unitCode) || {
+        unitCode,
+        name: `Unidad de Compra #${unitCode}`,
+        acronym: '',
+        type: 'Institución',
+        status: 'ACTIVA',
+      };
+
+      const rawProcesses: Array<Record<string, unknown>> = [];
+      const rawContracts: Array<Record<string, unknown>> = [];
+
+      // Fetch paginated tenders & contracts (up to 6 pages of 100 each) until coverage achieved
+      const maxPages = 6;
+      for (let page = 1; page <= maxPages; page++) {
+        const [pRes, cRes] = await Promise.all([
+          fetch(`${DGCP_API_BASE}/procesos?unidad_compra=${unitCode}&limit=100&page=${page}`, {
+            signal: AbortSignal.timeout(12000),
+          }),
+          page <= 4
+            ? fetch(`${DGCP_API_BASE}/contratos?unidad_compra=${unitCode}&limit=100&page=${page}`, {
+                signal: AbortSignal.timeout(12000),
+              })
+            : Promise.resolve(null),
+        ]);
+
+        let pageProcs: Array<Record<string, unknown>> = [];
+        if (pRes.ok) {
+          const pJson = (await pRes.json()) as {
+            payload?: { content?: Array<Record<string, unknown>> };
+          };
+          pageProcs = pJson?.payload?.content || [];
+          rawProcesses.push(...pageProcs);
+        }
+
+        if (cRes && cRes.ok) {
+          const cJson = (await cRes.json()) as {
+            payload?: { content?: Array<Record<string, unknown>> };
+          };
+          rawContracts.push(...(cJson?.payload?.content || []));
+        }
+
+        if (pageProcs.length < 100) break;
+
+        // Check if we already passed below minYear chronologically
+        const oldestDate = String(pageProcs[pageProcs.length - 1]?.fecha_publicacion || '');
+        const oldestYr = Number(oldestDate.slice(0, 4));
+        if (oldestYr && oldestYr < minYear) break;
+
+        const matchedInRangeCount = rawProcesses.filter((item) => {
+          const y = Number(String(item.fecha_publicacion || '').slice(0, 4));
+          return y >= minYear && y <= maxYear;
+        }).length;
+        if (matchedInRangeCount >= maxRecords) break;
+      }
+
+      const contractByCode = new Map<string, Record<string, unknown>>();
+      for (const c of rawContracts) {
+        const code = String(c.codigo_proceso || '').trim();
+        if (code && !contractByCode.has(code)) {
+          contractByCode.set(code, c);
+        }
+      }
+
+      const yearsFoundSet = new Set<number>();
+      for (const p of rawProcesses) {
+        const y = Number(String(p.fecha_publicacion || '').slice(0, 4));
+        if (Number.isFinite(y) && y > 1990) yearsFoundSet.add(y);
+      }
+
+      const inRangeProcesses = rawProcesses
+        .filter((p) => {
+          const y = Number(String(p.fecha_publicacion || '').slice(0, 4));
+          return !y || (y >= minYear && y <= maxYear);
+        })
+        .slice(0, maxRecords);
+
+      // Enrich unique supplier RPEs from real matched contracts (throttled batches of 8, max 40 unique)
+      const uniqueRpes = Array.from(
+        new Set(
+          inRangeProcesses
+            .map((p) => {
+              const c = contractByCode.get(String(p.codigo_proceso || '').trim());
+              return c?.rpe ? String(c.rpe).trim() : '';
+            })
+            .filter(Boolean),
+        ),
+      ).slice(0, 40);
+
+      const enrichedSuppliers = new Map<string, DgcpSupplierInfo>();
+      for (let i = 0; i < uniqueRpes.length; i += 8) {
+        const batch = uniqueRpes.slice(i, i + 8);
+        const results = await Promise.all(batch.map((rpe) => fetchDgcpSupplierByRpe(rpe)));
+        batch.forEach((rpe, idx) => {
+          const info = results[idx];
+          if (info) enrichedSuppliers.set(rpe, info);
+        });
+      }
+
+      const normalizedProcesses = inRangeProcesses.map((p) => {
+        const code = String(p.codigo_proceso || '').trim();
+        const contract = contractByCode.get(code);
+        const rpe = contract?.rpe ? String(contract.rpe).trim() : '';
+        const supInfo = rpe ? enrichedSuppliers.get(rpe) : undefined;
+
+        const estAmount = Number(p.monto_estimado) || 0;
+        const contractAmount = contract ? Number(contract.valor_contratado) || 0 : 0;
+        const notifiedCount = parseInt(String(p.numero_proveedores_notificados || '1'), 10);
+        const plannedRaw = String(p.adquisicion_planeada || '').toLowerCase();
+
+        return {
+          codigo: code,
+          modalidad: mapDgcpModality(p.modalidad),
+          centro: String(p.area_requiriente || entityInfo.name),
+          objeto: String(p.titulo || p.descripcion || 'Proceso registrado en DGCP'),
+          presupuesto: estAmount || contractAmount,
+          monto: contractAmount || estAmount,
+          oferentes: Number.isFinite(notifiedCount) && notifiedCount > 0 ? notifiedCount : 1,
+          fechaPub: String(p.fecha_publicacion || '').slice(0, 10),
+          fechaApe: String(p.fecha_apertura_ofertas || p.fecha_fin_recepcion_ofertas || '').slice(0, 10),
+          ncf: '',
+          rnc: supInfo?.rnc || (rpe ? `RPE-${rpe}` : 'Sin adjudicación en muestra'),
+          proveedor: contract
+            ? String(contract.razon_social || supInfo?.razonSocial || 'Adjudicatario DGCP')
+            : `Estado: ${String(p.estado_proceso || 'En curso')}`,
+          ccpc: '',
+          pubDgcp: true,
+          pubPortal: Boolean(p.url),
+          rubroOk: true,
+          sourceUrl: isSafeHttpUrl(p.url) ? p.url : undefined,
+          contractUrl: contract && isSafeHttpUrl(contract.url_contrato) ? contract.url_contrato : undefined,
+          contractCode: contract ? String(contract.codigo_contrato || '') : undefined,
+          supplierStatus: supInfo?.estado,
+          supplierCreatedAt: supInfo?.fechaCreacion,
+          plannedPacc: plannedRaw === 'si' ? true : plannedRaw === 'no' ? false : undefined,
+          noPaccJustification: p.justificacion_no_pacc ? String(p.justificacion_no_pacc) : undefined,
+          exceptionType: p.tipo_excepcion ? String(p.tipo_excepcion) : undefined,
+          processStatus: p.estado_proceso ? String(p.estado_proceso) : undefined,
+          dataOrigin: 'DGCP_LIVE' as const,
+        };
+      });
+
+      res.status(200).json({
+        source: 'datosabiertos.dgcp.gob.do/api-dgcp/v1',
+        entityInfo,
+        processes: normalizedProcesses,
+        totalFetchedFromDgcp: rawProcesses.length,
+        matchedContractsCount: inRangeProcesses.filter((p) =>
+          contractByCode.has(String(p.codigo_proceso || '').trim()),
+        ).length,
+        enrichedSuppliersCount: enrichedSuppliers.size,
+        yearsFound: Array.from(yearsFoundSet).sort((a, b) => a - b),
+        fetchedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error consultando Datos Abiertos DGCP';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // Server-side Gemini AI: Deep Forensic Investigation with Google Search Grounding (Real Sources Only)
+  app.post('/api/ai/forensic-investigate', async (req, res) => {
+    const parsed = ForensicInvestigateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Parámetros inválidos para investigación forense IA.' });
+      return;
+    }
+
+    const ai = createGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'GEMINI_KEY_MISSING',
+        error:
+          'GEMINI_API_KEY no configurada en Settings > Secrets. Los datos oficiales DGCP ya cargados permanecen intactos.',
+      });
+      return;
+    }
+
+    const p = parsed.data;
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Realiza una INVESTIGACIÓN FORENSE DOCUMENTADA Y REAL (sin inventar datos, montos ni códigos) sobre la entidad pública:
+- Entidad: ${p.entityName} (RNC/ID: ${p.entityTaxId})
+- Jurisdicción: ${p.country} · Órgano Superior de Control: ${p.saiBody}
+- Tipo de Auditoría Ejecutado: ${p.auditTypeLabel}
+- Período de Análisis: ${p.periodStart}–${p.periodEnd}
+
+Datos reales extraídos del portal oficial (${p.processesCount} expedientes, monto total ${p.totalAmount}):
+Muestra de expedientes reales: ${JSON.stringify(p.sampleProcesses.slice(0, 15))}
+Hallazgos técnicos reales detectados en los datos: ${JSON.stringify(p.realFindingsSummary.slice(0, 20))}
+
+INSTRUCCIONES ESTRICTAS:
+1. Usa Google Search para buscar informes reales publicados de Cámara de Cuentas, Contraloría General, resoluciones de DGCP/Compras Públicas y auditorías oficiales sobre "${p.entityName}" en el periodo ${p.periodStart}-${p.periodEnd}.
+2. Si no encuentras un informe externo publicado para algún año concreto, indícalo explícitamente sin inventar cifras ni nombres.
+3. Redacta en español un informe claro con estas 4 secciones:
+   - **1. Antecedentes Oficiales Verificados (Cámara de Cuentas / Contraloría / DGCP)**
+   - **2. Análisis Forense Cruzado según ${p.auditTypeLabel}** (correlacionando los expedientes reales cargados con las fuentes oficiales encontradas)
+   - **3. Indicios Críticos y Áreas de Riesgo Prioritarias**
+   - **4. Plan de Pruebas Sustantivas y Recomendaciones ISSAI**`,
+        config: {
+          tools: [{ googleSearch: {} }],
+          systemInstruction:
+            'Eres un auditor forense gubernamental senior certificado (ISSAI 4000 / CFE). Está estrictamente prohibido inventar expedientes, montos, RNC, resoluciones o enlaces. Cita exclusivamente hechos verificables en los datos proporcionados o en los resultados reales de búsqueda web.',
+        },
+      });
+
+      const markdownAnalysis = (response.text ?? '').trim();
+      if (!markdownAnalysis) {
+        res.status(502).json({ error: 'Gemini no devolvió contenido en la investigación forense.' });
+        return;
+      }
+
+      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const seenUris = new Set<string>();
+      const sources: Array<{ title: string; uri: string }> = [];
+
+      for (const chunk of rawChunks) {
+        const web = (chunk as { web?: { uri?: string; title?: string } }).web;
+        if (web && isSafeHttpUrl(web.uri) && !seenUris.has(web.uri)) {
+          seenUris.add(web.uri);
+          sources.push({
+            title: String(web.title || web.uri).trim(),
+            uri: web.uri,
+          });
+        }
+      }
+
+      res.status(200).json({
+        auditType: p.auditType,
+        auditTypeLabel: p.auditTypeLabel,
+        entityName: p.entityName,
+        entityTaxId: p.entityTaxId,
+        country: p.country,
+        periodStart: p.periodStart,
+        periodEnd: p.periodEnd,
+        markdownAnalysis,
+        sources,
+        investigatedAt: new Date().toISOString(),
+        model: 'gemini-4-hydrogen',
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err, 'Error ejecutando investigación forense con Gemini');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

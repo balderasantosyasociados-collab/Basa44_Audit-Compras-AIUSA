@@ -1,10 +1,10 @@
-import type { CountryProfile, ProcurementProcess, WizardStepInfo } from '../types/audit';
+import type { CountryProfile, WizardStepInfo } from '../types/audit';
 
 export const COUNTRY_PROFILES: Record<string, CountryProfile> = {
   'República Dominicana': {
     country: 'República Dominicana',
     saiBody: 'Cámara de Cuentas / Contraloría General de la República / DGCP',
-    defaultEntity: 'INFOTEP (Instituto Nacional de Formación Técnico Profesional)',
+    defaultEntity: 'Instituto Nacional de formación Técnico Profesional (INFOTEP)',
     defaultTaxId: '401005803',
     currency: 'DOP',
     thresholds: {
@@ -19,32 +19,38 @@ export const COUNTRY_PROFILES: Record<string, CountryProfile> = {
       {
         code: 'Ley 340-06, Art. 3, Num. 1 y Literal a)',
         title: 'Principio de Eficiencia, Eficacia y Publicidad',
-        detail: 'Difusión obligatoria en el Portal Transaccional DGCP y portales institucionales de la entidad.',
+        detail:
+          'Difusión obligatoria en el Portal Transaccional DGCP y portales institucionales de la entidad.',
       },
       {
         code: 'Ley 340-06, Art. 16, Num. 1 al 5',
         title: 'Umbrales y Modalidades de Contratación Pública',
-        detail: 'Licitación Pública, Comparación de Precios, Compra Menor y Compra Directa según topes vigentes.',
+        detail:
+          'Licitación Pública, Comparación de Precios, Compra Menor y Compra Directa según topes vigentes.',
       },
       {
         code: 'Ley 340-06, Art. 21, Párrafo I',
         title: 'Prohibición de Fraccionamiento de Compras',
-        detail: 'Prohíbe dividir contrataciones para evadir la modalidad competitiva o el umbral correspondiente.',
+        detail:
+          'Prohíbe dividir contrataciones para evadir la modalidad competitiva o el umbral correspondiente.',
       },
       {
         code: 'Ley 340-06, Art. 32 y Decreto 416-23, Art. 28',
-        title: 'Certificación de Existencia de Fondos (CCPC)',
-        detail: 'Requisito previo indispensable de disponibilidad presupuestaria antes de convocar o comprometer.',
+        title: 'Plan Anual (PACC) y Certificación de Fondos (CCPC)',
+        detail:
+          'Planificación en el PACC y disponibilidad presupuestaria previa indispensable antes de convocar.',
       },
       {
         code: 'Ley 10-07, Art. 14 y NOBACI / COSO (Num. 10-12)',
         title: 'Control Interno y Expediente Único del Proceso',
-        detail: 'Documentación íntegra, foliada y verificable para fiscalización interna y externa.',
+        detail:
+          'Documentación íntegra, foliada y verificable para fiscalización interna y externa.',
       },
       {
         code: 'Ley 18-24, Art. 6, Literal c) / ISSAI 4000',
         title: 'Fiscalización Superior y Red Flags Forenses',
-        detail: 'Detección de adjudicaciones al 100% sin competencia, oferentes únicos o incompatibilidad de rubro / NCF gubernamental (B15 / e-CF E45).',
+        detail:
+          'Detección de adjudicaciones sin competencia, proveedores desactualizados o recién constituidos y fraccionamiento.',
       },
     ],
   },
@@ -215,104 +221,47 @@ export const COUNTRY_PROFILES: Record<string, CountryProfile> = {
   },
 };
 
-export const REALISTIC_TEST_BATCH: ProcurementProcess[] = [
-  {
-    codigo: 'INFOTEP-CCC-LPN-2026-0011',
-    modalidad: 'Licitación Pública',
-    centro: 'Gerencia Regional Metropolitana',
-    objeto: 'Suministro e instalación de equipos de refrigeración industrial y climatización de aulas taller',
-    presupuesto: 12800000,
-    monto: 12450000,
-    oferentes: 3,
-    fechaPub: '2026-08-03',
-    fechaApe: '2026-09-16',
-    ncf: 'E450000000701',
-    rnc: '1-01-66219-4',
-    proveedor: 'ClimaTécnica del Caribe SRL',
-    ccpc: 'CCPC-2026-0210',
-    pubDgcp: true,
-    pubPortal: true,
-    rubroOk: true,
-  },
-  {
-    codigo: 'INFOTEP-DAF-CM-2026-0084',
-    modalidad: 'Compra Menor',
-    centro: 'Gerencia Regional Norte (Santiago)',
-    objeto: 'Compra de insumos de electrónica y sensores para prácticas técnicas (Bloque A)',
-    presupuesto: 1490000,
-    monto: 1490000,
-    oferentes: 1,
-    fechaPub: '2026-09-14',
-    fechaApe: '2026-09-15',
-    ncf: 'B0100000819',
-    rnc: '1-31-55820-1',
-    proveedor: 'Suministros Industriales Cibao SRL',
-    ccpc: '',
-    pubDgcp: true,
-    pubPortal: false,
-    rubroOk: false,
-  },
-  {
-    codigo: 'INFOTEP-DAF-CM-2026-0089',
-    modalidad: 'Compra Menor',
-    centro: 'Gerencia Regional Norte (Santiago)',
-    objeto: 'Compra de insumos de electrónica y sensores para prácticas técnicas (Bloque B)',
-    presupuesto: 1520000,
-    monto: 1520000,
-    oferentes: 1,
-    fechaPub: '2026-09-21',
-    fechaApe: '2026-09-22',
-    ncf: 'E450000000745',
-    rnc: '1-31-55820-1',
-    proveedor: 'Suministros Industriales Cibao SRL',
-    ccpc: 'CCPC-2026-0245',
-    pubDgcp: false,
-    pubPortal: false,
-    rubroOk: false,
-  },
-];
-
 export const WIZARD_STEPS: WizardStepInfo[] = [
   {
     step: 1,
-    shortLabel: 'País y Entidad / SAI',
-    title: 'Paso 1: Seleccione el País, Entidad Pública y Órgano de Control (Contraloría / SAI)',
-    desc: 'Elija el país (República Dominicana, Chile, Colombia, Perú, México, España o cualquier jurisdicción internacional) y consulte las leyes vigentes con IA.',
-    actionLabel: 'Consultar Leyes con IA',
+    shortLabel: 'Entidad Oficial',
+    title: 'Paso 1: Seleccione la Entidad Pública Real (Iniciando con INFOTEP)',
+    desc: 'Busque y elija INFOTEP u otra de las instituciones públicas oficiales registradas en Datos Abiertos DGCP, o configure una jurisdicción internacional.',
+    actionLabel: 'Investigar INFOTEP en Vivo',
   },
   {
     step: 2,
-    shortLabel: 'Datos o Lote Real',
-    title: 'Paso 2: Cargue Datos Reales (.CSV / .JSON / Pegado / Formulario) o Lote de Prueba',
-    desc: 'Importe archivos o filas reales de compras públicas, registre un expediente individual o cargue el lote realista de prueba.',
-    actionLabel: 'Cargar Lote de Prueba',
+    shortLabel: 'Tipo de Auditoría',
+    title: 'Paso 2: Seleccione el Tipo de Auditoría Full a Ejecutar',
+    desc: 'Elija entre Auditoría Forense Integral, Cumplimiento Normativo, Financiera/PACC, Desempeño (ISSAI 3000), Integridad OCDS o Control Interno NOBACI.',
+    actionLabel: 'Consultar Leyes con IA',
   },
   {
     step: 3,
-    shortLabel: 'Ejecución IA',
-    title: 'Paso 3: Ejecución Automática con IA de Todo el Ciclo de Auditoría',
-    desc: 'Ejecute el pipeline completo para evaluar umbrales, fraccionamiento, difusión dual, plazos hábiles, red flags forenses, presupuesto y NCF.',
+    shortLabel: 'Extracción Real + IA',
+    title: 'Paso 3: Descarga Oficial DGCP + Investigación Forense IA',
+    desc: 'Extraiga expedientes, contratos y RNC de proveedores reales desde Datos Abiertos DGCP y ejecute la investigación forense con Google Search Grounding.',
     actionLabel: 'Ejecutar Todo con IA',
   },
   {
     step: 4,
-    shortLabel: 'Matriz y Debilidades',
-    title: 'Paso 4: Inspeccione la Matriz en Línea y las Debilidades Detectadas',
-    desc: 'Revise cada expediente en la matriz interactiva con su puntaje de riesgo, clasificación y debilidades normativas asociadas.',
+    shortLabel: 'Matriz y Fuentes',
+    title: 'Paso 4: Inspeccione la Matriz Real y Enlaces Oficiales',
+    desc: 'Revise cada expediente real con su puntaje de riesgo, estado RPE del proveedor y enlace directo al Portal Transaccional DGCP.',
     actionLabel: 'Ir a Matriz en Línea',
   },
   {
     step: 5,
     shortLabel: 'Hallazgos Formales',
-    title: 'Paso 5: Revise los Hallazgos Formales (Condición, Criterio, Causa, Efecto, Recomendación)',
-    desc: 'Valide cada hallazgo formal con su cita exacta hasta artículo, numeral o literal y su recomendación correctiva.',
+    title: 'Paso 5: Valide los Hallazgos Formales ISSAI',
+    desc: 'Analice cada hallazgo real (Condición, Criterio, Causa, Efecto y Recomendación) respaldado por datos oficiales y fuentes web verificadas.',
     actionLabel: 'Ver Hallazgos Formales',
   },
   {
     step: 6,
-    shortLabel: 'Informe y Cloud',
-    title: 'Paso 6: Emita el Informe Final, Exportación CSV/JSON, PDF o Despliegue Cloud IaC',
-    desc: 'Genere el informe ejecutivo consolidado para exportación oficial o revise los manifiestos de producción Terraform y Kubernetes.',
+    shortLabel: 'Informe y ZIP',
+    title: 'Paso 6: Emita el Informe Ejecutivo y Descargue el Expediente .ZIP',
+    desc: 'Exporte el informe consolidado con citas oficiales, CSV/JSON o el paquete completo de producción.',
     actionLabel: 'Abrir Informe Final',
   },
 ];

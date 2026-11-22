@@ -1,6 +1,10 @@
 import React from 'react';
-import { Braces, Download, FolderArchive, Printer } from 'lucide-react';
-import type { AuditedProcess, FormalFinding } from '../types/audit';
+import { Braces, Download, ExternalLink, FolderArchive, Printer } from 'lucide-react';
+import type {
+  AuditedProcess,
+  ForensicInvestigationReport,
+  FormalFinding,
+} from '../types/audit';
 import { formatMoney } from '../utils/auditEngine';
 import { summarizeByYear } from '../utils/multiYearAuditGenerator';
 
@@ -9,10 +13,12 @@ interface ExecutiveReportViewProps {
   saiBody: string;
   entityName: string;
   entityTaxId: string;
+  auditTypeLabel: string;
   periodStart: number;
   periodEnd: number;
   aiSynthesis: string;
   priorityActions: string[];
+  forensicInvestigation: ForensicInvestigationReport | null;
   processes: AuditedProcess[];
   findings: FormalFinding[];
   onExportCSV: () => void;
@@ -25,10 +31,12 @@ export const ExecutiveReportView: React.FC<ExecutiveReportViewProps> = ({
   saiBody,
   entityName,
   entityTaxId,
+  auditTypeLabel,
   periodStart,
   periodEnd,
   aiSynthesis,
   priorityActions,
+  forensicInvestigation,
   processes,
   findings,
   onExportCSV,
@@ -108,6 +116,9 @@ export const ExecutiveReportView: React.FC<ExecutiveReportViewProps> = ({
             <p className="text-xs text-slate-600">
               Jurisdicción: {country} · Órgano de Control: {saiBody} · Periodo: {periodStart}–{periodEnd}
             </p>
+            <p className="text-xs font-semibold text-sky-900 mt-0.5">
+              Tipo de Auditoría Ejecutado: {auditTypeLabel}
+            </p>
           </div>
           <div className="text-left sm:text-right text-xs text-slate-700 space-y-0.5 tabular-nums">
             <p>
@@ -135,6 +146,37 @@ export const ExecutiveReportView: React.FC<ExecutiveReportViewProps> = ({
             </ul>
           )}
         </div>
+
+        {forensicInvestigation && (
+          <div className="p-4 rounded-lg bg-white border border-slate-300 space-y-2.5">
+            <h3 className="font-bold text-slate-900">
+              Investigación Forense IA con Fuentes Web Verificadas ({forensicInvestigation.sources.length} referencias)
+            </h3>
+            <div className="text-slate-800 leading-relaxed whitespace-pre-wrap">
+              {forensicInvestigation.markdownAnalysis}
+            </div>
+            {forensicInvestigation.sources.length > 0 && (
+              <div className="pt-2 border-t border-slate-200 space-y-1">
+                <p className="font-bold text-slate-900">Referencias Oficiales y Web Consultadas:</p>
+                <ul className="space-y-1">
+                  {forensicInvestigation.sources.map((src, i) => (
+                    <li key={`${src.uri}-${i}`}>
+                      <a
+                        href={src.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-sky-800 hover:underline font-medium"
+                      >
+                        <span>{src.title || src.uri}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
         {yearlyRows.length > 1 && (
           <div>
